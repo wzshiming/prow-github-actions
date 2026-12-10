@@ -300,9 +300,8 @@ describe('parseProwConfig', () => {
   })
 
   describe('wip', () => {
-    it('accepts an empty or bare section and every field', () => {
+    it('accepts an empty section and every field', () => {
       expect(parseProwConfig('x', 'wip: {}\n')).toEqual({ wip: {} })
-      expect(parseProwConfig('x', 'wip:\n')).toEqual({ wip: {} })
       expect(parseProwConfig('x', 'wip:\n  label: wip\n  title_regexp: "^DRAFT"\n  drafts: false\n')).toEqual({
         wip: { label: 'wip', title_regexp: '^DRAFT', drafts: false },
       })
@@ -315,13 +314,13 @@ describe('parseProwConfig', () => {
       expect(resolveWipLabel({ label: 'wip' })).toBe('wip')
     })
 
-    it('stays absent unless a tier has the section, and shallow-merges the tiers that do', () => {
+    it('defaults to an empty section and shallow-merges the tiers', () => {
       const org = parseProwConfig('org', 'wip:\n  label: wip\n')
       const repo = parseProwConfig('repo', 'wip:\n  drafts: false\n')
       const none = parseProwConfig('repo', 'labels:\n  kind: [bug]\n')
 
-      expect(mergeProwConfig({}, {}).wip).toBeUndefined()
-      expect(mergeProwConfig(none, none).wip).toBeUndefined()
+      expect(mergeProwConfig({}, {}).wip).toEqual({})
+      expect(mergeProwConfig(none, none).wip).toEqual({})
       expect(mergeProwConfig(org, none).wip).toEqual({ label: 'wip' })
       expect(mergeProwConfig(none, repo).wip).toEqual({ drafts: false })
       expect(mergeProwConfig(org, repo).wip).toEqual({ label: 'wip', drafts: false })
@@ -329,6 +328,7 @@ describe('parseProwConfig', () => {
 
     it.each([
       ['a non-mapping', 'wip: true\n', 'x: wip must be a mapping'],
+      ['a bare section', 'wip:\n', 'x: wip must be a mapping'],
       ['a non-boolean drafts', 'wip:\n  drafts: 1\n', 'x: wip.drafts must be a boolean'],
       ['an empty label', 'wip:\n  label: ""\n', 'x: wip.label must be a non-empty string'],
       ['a non-string title_regexp', 'wip:\n  title_regexp: 1\n', 'x: wip.title_regexp must be a non-empty string'],
@@ -579,6 +579,7 @@ describe('mergeProwConfig', () => {
       ],
       tide: { labels: ['lgtm'], merge_method: 'squash' },
       hold: { label: 'hold' },
+      wip: {},
       blunderbuss: { request_count: 3, ignore_authors: ['bot'] },
       approve: { require_self_approval: false, lgtm_acts_as_approve: true },
       lgtm: { bind_to_commit: false },
@@ -623,6 +624,6 @@ describe('mergeProwConfig', () => {
   })
 
   it('fills every section when both sides are empty', () => {
-    expect(mergeProwConfig({}, {})).toEqual({ labels: {}, require_matching_label: [], tide: {}, hold: {}, wip: undefined, blunderbuss: {}, approve: {}, lgtm: {}, sweep: {}, authorization: {} })
+    expect(mergeProwConfig({}, {})).toEqual({ labels: {}, require_matching_label: [], tide: {}, hold: {}, wip: {}, blunderbuss: {}, approve: {}, lgtm: {}, sweep: {}, authorization: {} })
   })
 })

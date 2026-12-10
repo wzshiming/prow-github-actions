@@ -142,7 +142,6 @@ async function sweepPullRequest(octokit: Octokit, context: Context, pr: PullsLis
     platform().log.info(`sweep: #${pr.number} ${outcome.result} with ${outcome.errors.length} error(s)`)
     return outcome
   }
-  const wip = plugins.config.wip
   const ownersSteps: Step[] = [
     ['owners-label', () => applyOwnersLabels(octokit, context, pr.number)],
     ['blunderbuss', () => plugins.reviewers.delay > 0
@@ -154,7 +153,7 @@ async function sweepPullRequest(octokit: Octokit, context: Context, pr: PullsLis
     ['require-matching-label', () => enforceRequiredLabels(octokit, context, { issueNumber: pr.number, isPullRequest: true })],
     ...(hasOwners ? ownersSteps : []),
     ['ok-to-test', () => approveIfTrusted(octokit, context, pr)],
-    ...(wip === undefined ? [] : [['wip', () => syncWipLabel(octokit, context, pr, wip)] as Step]),
+    ['wip', () => syncWipLabel(octokit, context, { ...pr, labels: pr.labels ?? [] }, plugins.config.wip)],
     ['tide', async () => {
       const verdict = await evaluateMerge(octokit, context, pr.number, tide, plugins.lgtm, { once: true })
       if (verdict.result === 'failed') {

@@ -61,7 +61,6 @@ export interface HoldConfig {
   label?: string
 }
 
-/** a `wip` section in any tier turns the wip plugin on */
 export interface WipConfig {
   /** the label the plugin maintains; default `do-not-merge/work-in-progress` */
   label?: string
@@ -144,8 +143,7 @@ export interface ProwConfig {
   require_matching_label: RequireMatchingLabel[]
   tide: TideConfig
   hold: HoldConfig
-  /** absent unless a tier has a `wip` section */
-  wip?: WipConfig
+  wip: WipConfig
   blunderbuss: BlunderbussConfig
   approve: ApproveConfig
   lgtm: LgtmConfig
@@ -624,10 +622,6 @@ function normalizeHold(source: string, raw: unknown): HoldConfig {
 }
 
 function normalizeWip(source: string, raw: unknown): WipConfig {
-  // `wip:` with nothing under it turns the plugin on with the defaults
-  if (raw === null) {
-    return {}
-  }
   if (!isMapping(raw)) {
     throw new Error(`${source}: wip must be a mapping`)
   }
@@ -843,7 +837,7 @@ export function mergeProwConfig(base: Partial<ProwConfig>, over: Partial<ProwCon
     require_matching_label: [...(base.require_matching_label ?? []), ...(over.require_matching_label ?? [])],
     tide: { ...base.tide, ...over.tide },
     hold: { ...base.hold, ...over.hold },
-    wip: base.wip === undefined && over.wip === undefined ? undefined : { ...base.wip, ...over.wip },
+    wip: { ...base.wip, ...over.wip },
     blunderbuss: { ...base.blunderbuss, ...over.blunderbuss },
     approve: { ...base.approve, ...over.approve },
     lgtm: { ...base.lgtm, ...over.lgtm },

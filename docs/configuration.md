@@ -99,7 +99,7 @@ tide:
 hold:
   label: do-not-merge/hold
 
-# keep do-not-merge/work-in-progress on drafts and WIP titles; off unless the section is present, these are its defaults
+# keep do-not-merge/work-in-progress on drafts and WIP titles; these are the defaults
 wip:
   label: do-not-merge/work-in-progress
   title_regexp: '(?i)^\W?WIP\W'
@@ -173,7 +173,7 @@ Source | Labels | Color, description
 every `labels.<key>` section | `<key>/<value>`; the `/label` allowlist `labels.labels` verbatim | from the value's `color` and `description`
 built-in `/lifecycle`, `/stage`, `/status` values | `lifecycle/frozen`, `lifecycle/stale`, `lifecycle/rotten`, `stage/alpha`, `stage/beta`, `stage/stable`, `status/approved-for-milestone`, `status/in-progress`, `status/in-review` | only when the configuration has no section of that key
 the action's own commands | `lgtm`, `approved`, `hold.label` (`do-not-merge/hold`) and the legacy `hold`, `help wanted`, `good first issue` | built-in
-the [`wip`](#wip) plugin, when on | `wip.label` (`do-not-merge/work-in-progress`) | built-in
+the [`wip`](#wip) plugin | `wip.label` (`do-not-merge/work-in-progress`) | built-in
 `require_matching_label` | every `missing_label` | `ededed` for `needs-*`
 
 Precedence per label: the configuration's `color`/`description`, then the built-in
@@ -315,9 +315,7 @@ Modelled on Prow's [`wip`](https://github.com/kubernetes-sigs/prow/tree/main/pkg
 plugin: keep a `do-not-merge/work-in-progress` label on a pull request that is a draft or whose
 title marks it as a work in progress (`WIP: …`, `[WIP] …`, `(wip) …`), and take it off once it
 is neither. The default `tide.missing_labels` (`do-not-merge/*`) then keeps such a pull request
-from merging, `lgtm` or not. The plugin is **off** unless a tier has a `wip` section; `wip: {}`
-(or a bare `wip:`) turns it on with the defaults; there is no switch to turn off a section an
-organization tier declares.
+from merging, `lgtm` or not. The section is optional and only changes the defaults.
 
 Field | Default | Meaning
 --- | --- | ---

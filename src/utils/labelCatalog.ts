@@ -32,7 +32,7 @@ const needsLabelColor = 'ededed'
  * sections (prefixed `<key>/<value>`, the `/label` allowlist verbatim), the
  * built-in `/lifecycle`, `/stage` and `/status` values where the yaml has no
  * section, the labels the action's own commands apply (`hold.label` and
- * the legacy `hold`, `ok-to-test`, `wip.label` when a `wip` section is present), and every `require_matching_label` missing label. Names are unique
+ * the legacy `hold`, `ok-to-test`, `wip.label`), and every `require_matching_label` missing label. Names are unique
  * case-insensitively (first definition wins) and sorted.
  *
  * @param config - the merged prow configuration
@@ -58,9 +58,7 @@ export function desiredLabels(config: ProwConfig): LabelValue[] {
   for (const name of ['lgtm', 'approved', ...holdLabels, 'help wanted', 'good first issue', okToTestLabel]) {
     labels.push({ name })
   }
-  if (config.wip !== undefined) {
-    labels.push({ name: resolveWipLabel(config.wip) })
-  }
+  labels.push({ name: resolveWipLabel(config.wip) })
   for (const rule of config.require_matching_label) {
     labels.push({ name: rule.missing_label })
   }

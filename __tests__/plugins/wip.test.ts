@@ -131,7 +131,7 @@ describe('wip handler', () => {
   })
 
   it('converted_to_draft: adds the label to a draft', async () => {
-    serveConfig('wip:\n')
+    serveConfig('wip: {}\n')
     const writes = serveWrites()
 
     await wip(prEvent('converted_to_draft', { draft: true }))
@@ -183,12 +183,13 @@ describe('wip handler', () => {
     expect(writes.remove.ref?.url).toBe(`${repo}/issues/1/labels/wip`)
   })
 
-  it('does nothing without a wip section', async () => {
+  it('applies the defaults without a wip section', async () => {
     serveConfig('tide:\n  labels: [lgtm]\n')
+    const writes = serveWrites()
 
     await wip(prEvent('opened', { title: 'WIP: foo' }))
 
-    expect(debug).toHaveBeenCalledWith('wip: not configured')
+    expect(await writes.add.body()).toEqual({ labels: [label] })
   })
 
   it.each(['synchronize', 'labeled', 'closed'])('skips %s without reading the configuration', async (action) => {
