@@ -92,6 +92,19 @@ export interface LgtmConfig {
   bind_to_commit?: boolean
 }
 
+export interface DcoConfig {
+  /** commits whose GitHub author is a member of `trusted_org` need no sign-off; default false */
+  skip_dco_check_for_members?: boolean
+  /** commits whose GitHub author is a collaborator of the repository need no sign-off; default false */
+  skip_dco_check_for_collaborators?: boolean
+  /** the organization `skip_dco_check_for_members` checks; default the repository owner */
+  trusted_org?: string
+  /** GitHub App logins, ex: `dependabot[bot]`, whose commits need no sign-off */
+  trusted_apps?: string[]
+  /** where the failure comment points for the sign-off policy: a path in the repository or an https:// url; default `CONTRIBUTING.md` */
+  contributing_path?: string
+}
+
 export interface SweepConfig {
   /** how far back `updated_at` may be for a pull request to be evaluated by the `sweep` job, ex: `1h`; default 1h, capped at 24h */
   lookback?: string
@@ -139,6 +152,8 @@ export interface ProwConfig {
   lgtm: LgtmConfig
   sweep: SweepConfig
   authorization: AuthorizationConfig
+  /** the DCO check; absent unless a tier configures a `dco` section, which turns it on */
+  dco?: DcoConfig
   /** every file that contributed, lowest precedence first, as `owner/repo:path` or a url */
   sources: string[]
 }
@@ -152,10 +167,10 @@ export const defaultTideLabels = ['lgtm']
 /** the `tide.labels` default of a repository with OWNERS files, where the approve plugin manages `approved` */
 export const defaultOwnersTideLabels = ['lgtm', 'approved']
 // `hold` stays in the deny-list while repositories still carry the pre-do-not-merge/hold label
-export const defaultTideMissingLabels = ['do-not-merge/*', 'needs-rebase', 'hold']
+export const defaultTideMissingLabels = ['do-not-merge/*', 'needs-rebase', 'hold', 'dco-signoff: no']
 
 // top level keys of the new form other than `labels`
-const reservedKeys = ['require_matching_label', 'tide', 'hold', 'blunderbuss', 'approve', 'lgtm', 'sweep', 'authorization'] as const
+const reservedKeys = ['require_matching_label', 'tide', 'hold', 'blunderbuss', 'approve', 'lgtm', 'sweep', 'authorization', 'dco'] as const
 
 const authorizationPolicies = ['anyone', 'collaborators', 'members', 'trusted'] as const
 const reviewAuthorizationPolicies = ['members', 'trusted'] as const
@@ -382,7 +397,7 @@ function isNotFound(error: unknown): boolean {
  * sections, and one of those sections is commonly named `labels` (the /label
  * allowlist, a plain list). So: a top level `labels` that is a *mapping* marks
  * the new form, where `require_matching_label`, `tide`, `hold`, `blunderbuss`,
- * `approve`, `lgtm`, `sweep` and `authorization` may sit alongside it and the /label allowlist is the section `labels.labels`. A
+ * `approve`, `lgtm`, `sweep`, `authorization` and `dco` may sit alongside it and the /label allowlist is the section `labels.labels`. A
  * document without `labels` that carries one of those reserved keys is also
  * the new form. Anything else is a legacy document and every key must be a
  * label section.
@@ -441,6 +456,9 @@ export function parseProwConfig(source: string, text: string): Partial<ProwConfi
   }
   if (loaded.authorization !== undefined) {
     config.authorization = normalizeAuthorization(source, loaded.authorization)
+  }
+  if (loaded.dco !== undefined) {
+    config.dco = normalizeDco(source, loaded.dco)
   }
 
   const unknown = Object.keys(loaded).filter(key => key !== 'labels' && !(reservedKeys as readonly string[]).includes(key))
@@ -743,6 +761,48 @@ function normalizeAuthorization(source: string, raw: unknown): AuthorizationConf
   })
 }
 
+const dcoKeys = ['skip_dco_check_for_members', 'skip_dco_check_for_collaborators', 'trusted_org', 'trusted_apps', 'contributing_path'] as const
+
+// `dco:` with nothing under it (yaml null) turns the check on with every default
+function normalizeDco(source: string, raw: unknown): DcoConfig {
+  if (raw === null) {
+    return {}
+  }
+  if (!isMapping(raw)) {
+    throw new Error(`${source}: dco must be a mapping`)
+  }
+
+  const unknown = Object.keys(raw).find(key => !(dcoKeys as readonly string[]).includes(key))
+  if (unknown !== undefined) {
+    throw new Error(`${source}: dco.${unknown} is not a known key, expected one of ${dcoKeys.join(', ')}`)
+  }
+
+  for (const field of ['skip_dco_check_for_members', 'skip_dco_check_for_collaborators'] as const) {
+    if (raw[field] !== undefined && typeof raw[field] !== 'boolean') {
+      throw new Error(`${source}: dco.${field} must be a boolean`)
+    }
+  }
+
+  for (const field of ['trusted_org', 'contributing_path'] as const) {
+    if (raw[field] !== undefined && (typeof raw[field] !== 'string' || raw[field].trim() === '')) {
+      throw new Error(`${source}: dco.${field} must be a non-empty string`)
+    }
+  }
+
+  const trustedApps = raw.trusted_apps === undefined ? undefined : normalizeLogins(raw.trusted_apps)
+  if (trustedApps === null) {
+    throw new Error(`${source}: dco.trusted_apps must be a list of logins`)
+  }
+
+  return stripUndefined({
+    skip_dco_check_for_members: raw.skip_dco_check_for_members as boolean | undefined,
+    skip_dco_check_for_collaborators: raw.skip_dco_check_for_collaborators as boolean | undefined,
+    trusted_org: (raw.trusted_org as string | undefined)?.trim(),
+    trusted_apps: trustedApps,
+    contributing_path: (raw.contributing_path as string | undefined)?.trim(),
+  })
+}
+
 // a GitHub login, or a GitHub App's `<slug>[bot]`; no leading `@`, no inner spaces
 const loginPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?$/
 
@@ -768,8 +828,9 @@ export function resolveSweepLookback(sweep: SweepConfig): number {
 /**
  * mergeProwConfig layers `over` on top of `base`: label sections replace per
  * key, require_matching_label rules concatenate, tide, hold, blunderbuss,
- * approve, lgtm, sweep and authorization shallow-merge, except that
- * `authorization.users` is the union of both tiers.
+ * approve, lgtm, sweep, authorization and dco shallow-merge, except that
+ * `authorization.users` is the union of both tiers. `dco` stays absent
+ * unless a tier configures it.
  *
  * @param base - the lower precedence tier
  * @param over - the higher precedence tier
@@ -785,6 +846,7 @@ export function mergeProwConfig(base: Partial<ProwConfig>, over: Partial<ProwCon
     lgtm: { ...base.lgtm, ...over.lgtm },
     sweep: { ...base.sweep, ...over.sweep },
     authorization: mergeAuthorization(base.authorization, over.authorization),
+    ...(base.dco === undefined && over.dco === undefined ? {} : { dco: { ...base.dco, ...over.dco } }),
   }
 }
 
@@ -815,7 +877,7 @@ export interface ResolveTideOptions {
 /**
  * resolveTide applies the defaults to a parsed tide section: `labels`
  * `['lgtm']`, or `['lgtm', 'approved']` when the repository has OWNERS files;
- * `missing_labels` the do-not-merge family, `needs-rebase` and `hold`. A
+ * `missing_labels` the do-not-merge family, `needs-rebase`, `hold` and `dco-signoff: no`. A
  * configured list replaces the default one, it does not extend it. The merge
  * method is `tide.merge_method`, else the `merge-method` action input, else
  * `merge`. `merge_on_events` defaults to true, `merge_queue` to `auto`.

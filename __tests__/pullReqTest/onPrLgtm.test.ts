@@ -24,6 +24,8 @@ afterAll(() => server.close())
 describe('onPrLgtm', () => {
   beforeEach(() => {
     utils.setupJobsEnv('lgtm')
+    // the dco handler runs on synchronize too and finds no prow configuration here
+    server.use(...utils.noOrgOrRepoConfigExcept())
   })
 
   it('removes the label lgtm', async () => {

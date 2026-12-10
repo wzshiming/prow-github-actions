@@ -83,7 +83,8 @@ const resolvedDefaults: Record<string, Record<string, unknown>> = {
 
 describe(`${docPath} prow.yaml example`, () => {
   it('parses as the new form with every section the parser knows', () => {
-    expect(Object.keys(example).sort()).toEqual(Object.keys(mergeProwConfig({}, {})).sort())
+    // dco is the one section that stays absent unless configured
+    expect(Object.keys(example).sort()).toEqual([...Object.keys(mergeProwConfig({}, {})), 'dco'].sort())
     expect(Object.keys(example.labels!)).toEqual(['area', 'kind', 'priority', 'labels'])
     expect(example.require_matching_label).toHaveLength(2)
   })
@@ -106,7 +107,7 @@ describe(`${docPath} prow.yaml example`, () => {
 describe(`${docPath} section tables`, () => {
   it('has one `### key` heading per configuration section and one for the no-config plugin', () => {
     const headings = [...sections.keys()].map(heading => /^`([a-z_.-]+)`$/.exec(heading)?.[1]).filter((key): key is string => key !== undefined)
-    expect(headings.sort()).toEqual([...Object.keys(mergeProwConfig({}, {})), 'prow.yaml', 'owners-label'].sort())
+    expect(headings.sort()).toEqual([...Object.keys(mergeProwConfig({}, {})), 'dco', 'prow.yaml', 'owners-label'].sort())
     expect(section('`owners-label`').join('\n')).toContain('No configuration')
   })
 

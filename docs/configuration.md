@@ -90,7 +90,7 @@ require_matching_label:
 # the merge gate; these are the defaults (labels is [lgtm, approved] once the pull request's base branch has OWNERS files)
 tide:
   labels: [lgtm]
-  missing_labels: [do-not-merge/*, needs-rebase, hold]
+  missing_labels: [do-not-merge/*, needs-rebase, hold, 'dco-signoff: no']
   merge_method: merge
   merge_on_events: true
   merge_queue: auto
@@ -129,6 +129,10 @@ authorization:
   close: collaborators
   review: members
   users: []
+
+# the DCO check; off unless this section is present (`dco: {}` turns it on with every default)
+dco:
+  trusted_apps: ['dependabot[bot]']
 ```
 
 ### `labels`
@@ -275,7 +279,7 @@ default list rather than extending it.
 Field | Default | Meaning
 --- | --- | ---
 `labels` | `[lgtm]`; `[lgtm, approved]` when the PR's base branch has [OWNERS files](./commands.md#owners) | every pattern must match a label on the PR
-`missing_labels` | `[do-not-merge/*, needs-rebase, hold]` | no pattern may match a label on the PR
+`missing_labels` | `[do-not-merge/*, needs-rebase, hold, 'dco-signoff: no']` | no pattern may match a label on the PR
 `merge_method` | the `merge-method` input, else `merge` | `merge`, `squash` or `rebase`; wins over the input
 `merge_on_events` | `true` | `false`: the `pull_request`, `pull_request_review` and `check_suite` handlers merge nothing; only the cron does ([event-driven merging](./automatic-merging.md#event-driven-merging))
 `merge_queue` | `auto` | `auto`: when the base branch requires a GitHub merge queue, a PR that passes the gate is enqueued (one GraphQL query, then `enqueuePullRequest`) instead of merged, and the bot's entry is dequeued when the gate breaks; `off`: never call GraphQL, always `PUT /merge` (a 405 on a queue branch) ([merge queues](./automatic-merging.md#merge-queues))
@@ -453,6 +457,50 @@ the `members` message, so the configuration error never reaches the public comme
 When `labels` is not `anyone`, a [`require_matching_label`](#require_matching_label)
 `missing_comment` should not tell authors to run label commands such as `/kind` they may no longer
 run.
+
+### `dco`
+
+The DCO check, modelled on Prow's `dco` plugin. It is **off** unless a tier has a `dco` section;
+`dco: {}` (or a bare `dco:`) turns it on with every default. It checks that each commit of a
+pull request has a `Signed-off-by:` line in its message, compared case-insensitively like Prow does
+(the check does not compare the line with the commit author). It runs:
+
+Event | Checks
+--- | ---
+`pull_request` / `pull_request_target` `opened`, `reopened`, `synchronize` | the pull request
+`issue_comment` [`/check-dco`](./commands.md) | the open pull request; anyone may run it
+`schedule` [`sweep`](./cron-jobs.md#sweep) | each pull request in the window whose head commit has no `dco` status yet, which covers fork pull requests under `pull_request`
+
+Each check reads the pull request and its commits, then:
+
+- sets the commit status `dco` on the head commit: `success`, or `failure` with the number of
+  unsigned commits. Its link points at `contributing_path`;
+- adds `dco-signoff: yes` or `dco-signoff: no` and removes the other one. `dco-signoff: no` is in
+  the default [`tide.missing_labels`](#tide), so such a pull request does not merge. A configured
+  `missing_labels` list replaces the default list, so add the label to it yourself. To require the
+  check in branch protection, make `dco` a required status check;
+- on failure, posts one comment that lists the unsigned commits and how to sign them off
+  (`git commit --amend --signoff`, `git rebase --signoff`). A later failure edits that comment, and a
+  later pass deletes it. The comment ends with the marker `<!-- prow-github-actions/dco -->`.
+
+Merge commits are not checked. The `dco-signoff` labels are in the
+[label catalogue](#the-label-catalogue) while `dco` is configured, so the `label-sync` job creates
+them. Like any other label, they must exist before the check can add them. `/label` and `/remove-label` refuse both labels.
+GitHub lists at most 250 commits of a pull request. When a pull request has more, the check fails
+and says so; it does not report success for commits it could not read. The check needs
+`statuses: write`, `issues: write` and `pull-requests: read`.
+
+Field | Default | Meaning
+--- | --- | ---
+`skip_dco_check_for_members` | `false` | a commit whose GitHub author is a member of `trusted_org` needs no sign-off
+`skip_dco_check_for_collaborators` | `false` | a commit whose GitHub author is a collaborator of the repository needs no sign-off
+`trusted_org` | the repository owner | the organization `skip_dco_check_for_members` checks
+`trusted_apps` | `[]` | GitHub App logins, ex: `dependabot[bot]`, whose commits need no sign-off; compared case-insensitively, with or without `[bot]`
+`contributing_path` | `CONTRIBUTING.md` | where the status and the comment point for the sign-off policy: a path on the repository's default branch, or an `https://` url
+
+A commit whose author email is linked to no GitHub account always needs a sign-off. An unknown key,
+a non-boolean `skip_*`, an empty `trusted_org` or `contributing_path`, or an invalid login in
+`trusted_apps` fails the run.
 
 ### `owners-label`
 

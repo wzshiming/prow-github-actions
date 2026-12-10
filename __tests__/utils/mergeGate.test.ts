@@ -76,7 +76,7 @@ describe('resolveTide', () => {
   it('fills the defaults: lgtm required, the do-not-merge family, needs-rebase and hold blocking, merge method merge', () => {
     expect(resolveTide({})).toEqual({
       labels: ['lgtm'],
-      missing_labels: ['do-not-merge/*', 'needs-rebase', 'hold'],
+      missing_labels: ['do-not-merge/*', 'needs-rebase', 'hold', 'dco-signoff: no'],
       merge_method: 'merge',
       merge_on_events: true,
       merge_queue: 'auto',

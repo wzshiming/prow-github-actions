@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import pullReqOpenedEvent from '../fixtures/pullReq/pullReqOpenedEvent.json'
 import { blobSha } from '../utils/ownersData'
 import { start } from './fakeGithub'
-import { helpersFor, ownersProbe, ownersReads, repo, repoLabels, token } from './helpers'
+import { configReads, helpersFor, ownersProbe, ownersReads, repo, repoLabels, token } from './helpers'
 import { runBundle } from './runBundle'
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -58,10 +58,11 @@ describe('dist/index.js owners-label', () => {
     expect(result.errors).toEqual([])
     expect(labelPosts()).toEqual([])
     const recorded = calls()
-    expect(recorded.slice(0, 4)).toEqual(ownersReads)
-    expect(recorded.slice(4, 6).sort()).toEqual(ownersBlobs)
+    // the dco handler reads the (absent) configuration first on synchronize
+    expect(recorded.slice(0, 14)).toEqual([...configReads(), ...ownersReads])
+    expect(recorded.slice(14, 16).sort()).toEqual(ownersBlobs)
     // the repository's label list is never consulted once nothing is missing
-    expect(recorded.slice(6)).toEqual([issueRead, ownersProbe])
+    expect(recorded.slice(16)).toEqual([issueRead, ownersProbe])
   })
 
   it('declared labels the repository does not have: logs each skip and writes nothing', async () => {
@@ -76,7 +77,7 @@ describe('dist/index.js owners-label', () => {
     expect(labelPosts()).toEqual([])
     expect(result.stdout).toContain(`owners-label: skipping label area/sdk declared in OWNERS: repository doesn't have it (run label-sync)`)
     expect(result.stdout).toContain(`owners-label: skipping label area/docs declared in OWNERS: repository doesn't have it (run label-sync)`)
-    expect(calls().slice(6)).toEqual([issueRead, labelsRead, ownersProbe])
+    expect(calls().slice(16)).toEqual([issueRead, labelsRead, ownersProbe])
   })
 
   it('a failing repository label list fails the run with the cause and still lets the later handlers run', async () => {
@@ -92,7 +93,7 @@ describe('dist/index.js owners-label', () => {
     expect(result.errors[0]).toContain('boom')
     expect(labelPosts()).toEqual([])
     // approve's default-branch probe follows regardless: the handlers run in order and the rejections are collected
-    expect(calls().slice(6)).toEqual([issueRead, labelsRead, ownersProbe])
+    expect(calls().slice(16)).toEqual([issueRead, labelsRead, ownersProbe])
   })
 
   it('a pull_request payload without a pull request fails the run naming the payload', async () => {

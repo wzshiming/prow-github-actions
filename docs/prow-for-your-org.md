@@ -21,6 +21,7 @@ code on `main` does today.
 | `blunderbuss`: reviewers requested on open | ✓ | `/auto-cc` reruns it on demand; drafts wait for `ready_for_review` by default. [configuration](./configuration.md#blunderbuss) |
 | `owners-label`: labels from OWNERS files | ✓ | Applies the **union** of `labels:` along the OWNERS walk (Prow: deepest file only). [labeling](./labeling.md#labels-from-owners-files) |
 | `require-matching-label`: `needs-*` labels | ✓ | `/check-required-labels` re-evaluates every rule; a human removing `needs-*` gets it re-added. [configuration](./configuration.md#require_matching_label) |
+| `dco` plugin: `dco` status, `dco-signoff: yes` / `dco-signoff: no`, `/check-dco` | ✓ | Opt-in with a `dco` section; `dco-signoff: no` blocks the default merge gate; the sweep checks fork pull requests. [configuration](./configuration.md#dco) |
 | `hold` plugin: `/hold`, `/hold cancel`, `/unhold` | ✓ | Applies `do-not-merge/hold`; the legacy `hold` label still blocks and is removed by cancel. [commands](./commands.md) |
 | `label` plugin: `/kind`, `/area`, `/priority`, `/label`, `/remove-*` | ✓ | Plus a dynamic `/<key>` command per label section. Prow's `additional_labels` is our `labels.labels` allowlist. [labeling](./labeling.md) |
 | `lifecycle`: `/lifecycle`, `/stage`, `/status`, `/remove-*` | ✓ | Prow's built-in values; overridable per section. [labeling](./labeling.md#lifecycle-stage-and-status-labels) |

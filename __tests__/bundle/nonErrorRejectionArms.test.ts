@@ -50,7 +50,7 @@ describe('dist/index.js when an api call rejects with a non-Error value', () => 
       expect(result.errors[0]).not.toContain('[object')
       expect(result.stderr).not.toMatch(/Unhandled|unhandledRejection/)
       // the faulted read reached the fake and was recorded like any other
-      expect(calls()[0]).toBe(`GET ${repo}/pulls/1`)
+      expect(calls().find(call => !call.includes('/contents/'))).toBe(`GET ${repo}/pulls/1`)
     })
   })
 

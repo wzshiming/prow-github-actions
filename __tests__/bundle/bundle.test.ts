@@ -976,6 +976,7 @@ describe('dist/index.js', () => {
     expect(result.errors).toEqual([])
     // owners-label reads the (OWNERS-less) base tree on synchronize, approve probes the default branch, then the lgtm job runs
     expect(gh.requests.map(r => `${r.method} ${r.path}`)).toEqual([
+      ...configReads(),
       ...ownersReads,
       ownersProbe,
       `GET ${repo}/issues/1`,
@@ -999,6 +1000,7 @@ describe('dist/index.js', () => {
     expect(result.errors).toEqual([])
     // owners-label reads the (OWNERS-less) base tree on synchronize, approve probes the default branch, then the lgtm job runs
     expect(gh.requests.map(r => `${r.method} ${r.path}`)).toEqual([
+      ...configReads(),
       ...ownersReads,
       ownersProbe,
       `GET ${repo}/issues/1`,
@@ -1066,9 +1068,10 @@ describe('dist/index.js', () => {
       expect(gh.requestsMatching('POST', /\/issues\/1\/labels$/)[0].body).toEqual({ labels: ['area/sdk'] })
       expect(gh.requestsMatching('POST', /requested_reviewers$/)).toEqual([])
       const calls = gh.requests.map(r => `${r.method} ${r.path}`)
-      expect(calls.slice(0, 4)).toEqual(ownersReads)
-      expect(calls.slice(4, 6).sort()).toEqual(ownersBlobs)
-      expect(calls.slice(6)).toEqual([
+      // the dco handler reads the (absent) configuration first on synchronize
+      expect(calls.slice(0, 14)).toEqual([...configReads(), ...ownersReads])
+      expect(calls.slice(14, 16).sort()).toEqual(ownersBlobs)
+      expect(calls.slice(16)).toEqual([
         `GET ${repo}/issues/1`,
         labelsRead,
         `POST ${repo}/issues/1/labels`,
@@ -1127,7 +1130,7 @@ describe('dist/index.js', () => {
       expect(result.errors).toEqual([])
       expect(result.stdout).toContain(`trigger: #1 approved 1 run(s) on ${head.slice(0, 7)}`)
       // owners-label, approve's probe, then ok-to-test; tide skips synchronize
-      expect(gh.requests.map(r => `${r.method} ${r.path}`)).toEqual([...ownersReads, ownersProbe, `GET ${repo}/actions/runs?head_sha=${head}&per_page=100`, `POST ${repo}/actions/runs/9/approve`])
+      expect(gh.requests.map(r => `${r.method} ${r.path}`)).toEqual([...configReads(), ...ownersReads, ownersProbe, `GET ${repo}/actions/runs?head_sha=${head}&per_page=100`, `POST ${repo}/actions/runs/9/approve`])
     })
   })
 
