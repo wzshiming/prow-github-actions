@@ -323,15 +323,8 @@ Field | Default | Meaning
 `title_regexp` | `(?i)^\W?WIP\W` | a title that matches marks a work in progress; a leading `(?i)` makes it case-insensitive, as in Prow
 `drafts` | `true` | a draft pull request is a work in progress too
 
-The label is synced on `opened`, `reopened`, `edited`, `ready_for_review` and
-`converted_to_draft`; add `edited` and `converted_to_draft` to the workflow's
-`pull_request` `types` (the [recommended list](./events.md) has neither). It is synced right before [tide](#tide) evaluates the event, so a pull request the
-removal unblocks merges in the same run (the token's own label write raises no event). It makes
-no request when the label is already right. A fork pull request under `pull_request` gets a
-read-only token; the [`sweep` job](./cron-jobs.md#sweep) applies the same rule to it. The label
-is in the [label catalogue](#the-label-catalogue) and, like every `do-not-merge/*` label, is
-refused by `/label` and `/remove-label`. A non-boolean `drafts`, an empty `label`
-or a `title_regexp` that does not compile fails the run.
+The label is synced on the [`pull_request` events](./events.md#which-events-each-feature-needs)
+and by the [`sweep` job](./cron-jobs.md#sweep), which covers fork pull requests.
 
 ### `blunderbuss`
 
