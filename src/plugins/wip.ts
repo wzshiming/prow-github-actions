@@ -7,12 +7,13 @@ import { compilePattern, defaultWipTitleRegexp, loadProwConfig, resolveWipLabel 
 import { labelIssue, removeLabels } from '../utils/labeling'
 import { newOctokitFromInputs } from '../utils/octokit'
 
-/** what the plugin reads of a pull request: the webhook payload and `GET /pulls` both carry it */
+/** a pull request to sync the work-in-progress label on */
 export interface WipSubject {
-  number: number
+  issueNumber: number
   title: string
-  draft?: boolean
-  labels: Array<{ name: string }>
+  isDraft: boolean
+  /** the names of the labels it carries */
+  labels: string[]
 }
 
 export type WipVerdict = 'add' | 'remove' | 'none'
@@ -24,24 +25,24 @@ const triggerActions = new Set(['opened', 'reopened', 'edited', 'ready_for_revie
  * is a work in progress: its title matches `title_regexp` (default Prow's
  * `(?i)^\W?WIP\W`), or it is a draft and `drafts` is on (the default).
  *
- * @param pr - the pull request
+ * @param target - the pull request
  * @param wip - the merged wip section
  */
-export function isWorkInProgress(pr: WipSubject, wip: WipConfig): boolean {
-  return ((wip.drafts ?? true) && pr.draft === true) || compilePattern(wip.title_regexp ?? defaultWipTitleRegexp).test(pr.title)
+export function isWorkInProgress(target: WipSubject, wip: WipConfig): boolean {
+  return ((wip.drafts ?? true) && target.isDraft) || compilePattern(wip.title_regexp ?? defaultWipTitleRegexp).test(target.title)
 }
 
 /**
  * wipVerdict says what keeps the label in sync with the pull request:
  * nothing when it already is.
  *
- * @param pr - the pull request
+ * @param target - the pull request
  * @param wip - the merged wip section
  */
-export function wipVerdict(pr: WipSubject, wip: WipConfig): WipVerdict {
+export function wipVerdict(target: WipSubject, wip: WipConfig): WipVerdict {
   const label = resolveWipLabel(wip)
-  const hasLabel = pr.labels.some(l => l.name === label)
-  const inProgress = isWorkInProgress(pr, wip)
+  const hasLabel = target.labels.includes(label)
+  const inProgress = isWorkInProgress(target, wip)
   if (inProgress && !hasLabel) {
     return 'add'
   }
@@ -76,8 +77,12 @@ export async function wip(context: Context = platform().context()): Promise<void
   }
 
   const octokit = newOctokitFromInputs()
-  const config = await loadProwConfig(octokit, context)
-  await syncWipLabel(octokit, context, { number: pr.number, title: pr.title, draft: pr.draft, labels: pr.labels }, config.wip)
+  await syncWipLabel(octokit, context, {
+    issueNumber: pr.number,
+    title: pr.title,
+    isDraft: pr.draft === true,
+    labels: pr.labels.map((label: { name: string }) => label.name),
+  })
 }
 
 /**
@@ -87,24 +92,24 @@ export async function wip(context: Context = platform().context()): Promise<void
  *
  * @param octokit - a hydrated github client
  * @param context - the github context of the current action event
- * @param pr - the pull request, as the payload or `GET /pulls` gives it
- * @param wip - the merged wip section
+ * @param target - the pull request
  */
-export async function syncWipLabel(octokit: Octokit, context: Context, pr: WipSubject, wip: WipConfig): Promise<void> {
-  const label = resolveWipLabel(wip)
-  const verdict = wipVerdict(pr, wip)
+export async function syncWipLabel(octokit: Octokit, context: Context, target: WipSubject): Promise<void> {
+  const config = await loadProwConfig(octokit, context)
+  const label = resolveWipLabel(config.wip)
+  const verdict = wipVerdict(target, config.wip)
   switch (verdict) {
     case 'add':
-      platform().log.info(`wip: #${pr.number} is a work in progress, adding ${label}`)
-      await labelIssue(octokit, context, pr.number, [label])
+      platform().log.info(`wip: #${target.issueNumber} is a work in progress, adding ${label}`)
+      await labelIssue(octokit, context, target.issueNumber, [label])
       break
 
     case 'remove':
-      platform().log.info(`wip: #${pr.number} is no longer a work in progress, removing ${label}`)
-      await removeLabels(octokit, context, pr.number, [label])
+      platform().log.info(`wip: #${target.issueNumber} is no longer a work in progress, removing ${label}`)
+      await removeLabels(octokit, context, target.issueNumber, [label])
       break
 
     default:
-      platform().log.debug(`wip: ${label} is already correct on #${pr.number}`)
+      platform().log.debug(`wip: ${label} is already correct on #${target.issueNumber}`)
   }
 }

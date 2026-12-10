@@ -70,7 +70,7 @@ describe('isWorkInProgress', () => {
     'wip foo',
     'Wip- foo',
   ])('matches the title %j with the Prow pattern', (title) => {
-    expect(isWorkInProgress({ number: 1, title, labels: [] }, defaults)).toBe(true)
+    expect(isWorkInProgress({ issueNumber: 1, title, isDraft: false, labels: [] }, defaults)).toBe(true)
   })
 
   it.each([
@@ -80,32 +80,32 @@ describe('isWorkInProgress', () => {
     'WIP',
     '[[WIP]] foo',
   ])('does not match the title %j', (title) => {
-    expect(isWorkInProgress({ number: 1, title, labels: [] }, defaults)).toBe(false)
+    expect(isWorkInProgress({ issueNumber: 1, title, isDraft: false, labels: [] }, defaults)).toBe(false)
   })
 
   it('treats a draft as a work in progress unless drafts is off', () => {
-    expect(isWorkInProgress({ number: 1, title: 'foo', draft: true, labels: [] }, defaults)).toBe(true)
-    expect(isWorkInProgress({ number: 1, title: 'foo', draft: true, labels: [] }, { ...defaults, drafts: false })).toBe(false)
-    expect(isWorkInProgress({ number: 1, title: 'WIP: foo', draft: true, labels: [] }, { ...defaults, drafts: false })).toBe(true)
+    expect(isWorkInProgress({ issueNumber: 1, title: 'foo', isDraft: true, labels: [] }, defaults)).toBe(true)
+    expect(isWorkInProgress({ issueNumber: 1, title: 'foo', isDraft: true, labels: [] }, { ...defaults, drafts: false })).toBe(false)
+    expect(isWorkInProgress({ issueNumber: 1, title: 'WIP: foo', isDraft: true, labels: [] }, { ...defaults, drafts: false })).toBe(true)
   })
 
   it('applies a configured title_regexp, honouring a leading (?i)', () => {
     const settings = { title_regexp: '(?i)^draft:' }
-    expect(isWorkInProgress({ number: 1, title: 'DRAFT: foo', labels: [] }, settings)).toBe(true)
-    expect(isWorkInProgress({ number: 1, title: 'WIP: foo', labels: [] }, settings)).toBe(false)
+    expect(isWorkInProgress({ issueNumber: 1, title: 'DRAFT: foo', isDraft: false, labels: [] }, settings)).toBe(true)
+    expect(isWorkInProgress({ issueNumber: 1, title: 'WIP: foo', isDraft: false, labels: [] }, settings)).toBe(false)
 
     const sensitive = { title_regexp: '^DO NOT MERGE' }
-    expect(isWorkInProgress({ number: 1, title: 'do not merge', labels: [] }, sensitive)).toBe(false)
+    expect(isWorkInProgress({ issueNumber: 1, title: 'do not merge', isDraft: false, labels: [] }, sensitive)).toBe(false)
   })
 })
 
 describe('wipVerdict', () => {
   it('adds, removes or leaves the label, matching its name exactly', () => {
-    expect(wipVerdict({ number: 1, title: 'WIP: foo', labels: [] }, defaults)).toBe('add')
-    expect(wipVerdict({ number: 1, title: 'WIP: foo', labels: [{ name: label }] }, defaults)).toBe('none')
-    expect(wipVerdict({ number: 1, title: 'WIP: foo', labels: [{ name: 'DO-NOT-MERGE/Work-In-Progress' }] }, defaults)).toBe('add')
-    expect(wipVerdict({ number: 1, title: 'foo', labels: [{ name: label }, { name: 'lgtm' }] }, defaults)).toBe('remove')
-    expect(wipVerdict({ number: 1, title: 'foo', labels: [] }, defaults)).toBe('none')
+    expect(wipVerdict({ issueNumber: 1, title: 'WIP: foo', isDraft: false, labels: [] }, defaults)).toBe('add')
+    expect(wipVerdict({ issueNumber: 1, title: 'WIP: foo', isDraft: false, labels: [label] }, defaults)).toBe('none')
+    expect(wipVerdict({ issueNumber: 1, title: 'WIP: foo', isDraft: false, labels: ['DO-NOT-MERGE/Work-In-Progress'] }, defaults)).toBe('add')
+    expect(wipVerdict({ issueNumber: 1, title: 'foo', isDraft: false, labels: [label, 'lgtm'] }, defaults)).toBe('remove')
+    expect(wipVerdict({ issueNumber: 1, title: 'foo', isDraft: false, labels: [] }, defaults)).toBe('none')
   })
 })
 

@@ -153,7 +153,12 @@ async function sweepPullRequest(octokit: Octokit, context: Context, pr: PullsLis
     ['require-matching-label', () => enforceRequiredLabels(octokit, context, { issueNumber: pr.number, isPullRequest: true })],
     ...(hasOwners ? ownersSteps : []),
     ['ok-to-test', () => approveIfTrusted(octokit, context, pr)],
-    ['wip', () => syncWipLabel(octokit, context, { ...pr, labels: pr.labels ?? [] }, plugins.config.wip)],
+    ['wip', () => syncWipLabel(octokit, context, {
+      issueNumber: pr.number,
+      title: pr.title,
+      isDraft: pr.draft === true,
+      labels: (pr.labels ?? []).map(label => label.name),
+    })],
     ['tide', async () => {
       const verdict = await evaluateMerge(octokit, context, pr.number, tide, plugins.lgtm, { once: true })
       if (verdict.result === 'failed') {

@@ -45878,23 +45878,23 @@ const wip_triggerActions = new Set(['opened', 'reopened', 'edited', 'ready_for_r
  * is a work in progress: its title matches `title_regexp` (default Prow's
  * `(?i)^\W?WIP\W`), or it is a draft and `drafts` is on (the default).
  *
- * @param pr - the pull request
+ * @param target - the pull request
  * @param wip - the merged wip section
  */
-function isWorkInProgress(pr, wip) {
-    return ((wip.drafts ?? true) && pr.draft === true) || compilePattern(wip.title_regexp ?? defaultWipTitleRegexp).test(pr.title);
+function isWorkInProgress(target, wip) {
+    return ((wip.drafts ?? true) && target.isDraft) || compilePattern(wip.title_regexp ?? defaultWipTitleRegexp).test(target.title);
 }
 /**
  * wipVerdict says what keeps the label in sync with the pull request:
  * nothing when it already is.
  *
- * @param pr - the pull request
+ * @param target - the pull request
  * @param wip - the merged wip section
  */
-function wipVerdict(pr, wip) {
+function wipVerdict(target, wip) {
     const label = resolveWipLabel(wip);
-    const hasLabel = pr.labels.some(l => l.name === label);
-    const inProgress = isWorkInProgress(pr, wip);
+    const hasLabel = target.labels.includes(label);
+    const inProgress = isWorkInProgress(target, wip);
     if (inProgress && !hasLabel) {
         return 'add';
     }
@@ -45926,8 +45926,12 @@ async function wip(context = platform_platform().context()) {
         throw new Error(`github context payload missing pull request: ${JSON.stringify(context.payload)}`);
     }
     const octokit = newOctokitFromInputs();
-    const config = await loadProwConfig(octokit, context);
-    await syncWipLabel(octokit, context, { number: pr.number, title: pr.title, draft: pr.draft, labels: pr.labels }, config.wip);
+    await syncWipLabel(octokit, context, {
+        issueNumber: pr.number,
+        title: pr.title,
+        isDraft: pr.draft === true,
+        labels: pr.labels.map((label) => label.name),
+    });
 }
 /**
  * syncWipLabel adds or removes the work-in-progress label so that it
@@ -45936,23 +45940,23 @@ async function wip(context = platform_platform().context()) {
  *
  * @param octokit - a hydrated github client
  * @param context - the github context of the current action event
- * @param pr - the pull request, as the payload or `GET /pulls` gives it
- * @param wip - the merged wip section
+ * @param target - the pull request
  */
-async function syncWipLabel(octokit, context, pr, wip) {
-    const label = resolveWipLabel(wip);
-    const verdict = wipVerdict(pr, wip);
+async function syncWipLabel(octokit, context, target) {
+    const config = await loadProwConfig(octokit, context);
+    const label = resolveWipLabel(config.wip);
+    const verdict = wipVerdict(target, config.wip);
     switch (verdict) {
         case 'add':
-            platform_platform().log.info(`wip: #${pr.number} is a work in progress, adding ${label}`);
-            await labelIssue(octokit, context, pr.number, [label]);
+            platform_platform().log.info(`wip: #${target.issueNumber} is a work in progress, adding ${label}`);
+            await labelIssue(octokit, context, target.issueNumber, [label]);
             break;
         case 'remove':
-            platform_platform().log.info(`wip: #${pr.number} is no longer a work in progress, removing ${label}`);
-            await removeLabels(octokit, context, pr.number, [label]);
+            platform_platform().log.info(`wip: #${target.issueNumber} is no longer a work in progress, removing ${label}`);
+            await removeLabels(octokit, context, target.issueNumber, [label]);
             break;
         default:
-            platform_platform().log.debug(`wip: ${label} is already correct on #${pr.number}`);
+            platform_platform().log.debug(`wip: ${label} is already correct on #${target.issueNumber}`);
     }
 }
 
@@ -46062,7 +46066,12 @@ async function sweepPullRequest(octokit, context, pr, plugins) {
         ['require-matching-label', () => enforceRequiredLabels(octokit, context, { issueNumber: pr.number, isPullRequest: true })],
         ...(hasOwners ? ownersSteps : []),
         ['ok-to-test', () => approveIfTrusted(octokit, context, pr)],
-        ['wip', () => syncWipLabel(octokit, context, { ...pr, labels: pr.labels ?? [] }, plugins.config.wip)],
+        ['wip', () => syncWipLabel(octokit, context, {
+                issueNumber: pr.number,
+                title: pr.title,
+                isDraft: pr.draft === true,
+                labels: (pr.labels ?? []).map(label => label.name),
+            })],
         ['tide', async () => {
                 const verdict = await evaluateMerge(octokit, context, pr.number, tide, plugins.lgtm, { once: true });
                 if (verdict.result === 'failed') {
