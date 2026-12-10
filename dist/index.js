@@ -41255,13 +41255,16 @@ const mergeMethods = ['merge', 'squash', 'rebase'];
 const mergeQueueModes = ['auto', 'off'];
 const colorPattern = /^[0-9a-f]{6}$/i;
 const defaultHoldLabel = 'do-not-merge/hold';
+const defaultWipLabel = 'do-not-merge/work-in-progress';
+/** Prow's wip plugin pattern */
+const defaultWipTitleRegexp = '(?i)^\\W?WIP\\W';
 const defaultTideLabels = ['lgtm'];
 /** the `tide.labels` default of a repository with OWNERS files, where the approve plugin manages `approved` */
 const defaultOwnersTideLabels = ['lgtm', 'approved'];
 // `hold` stays in the deny-list while repositories still carry the pre-do-not-merge/hold label
 const defaultTideMissingLabels = ['do-not-merge/*', 'needs-rebase', 'hold'];
 // top level keys of the new form other than `labels`
-const reservedKeys = ['require_matching_label', 'tide', 'hold', 'blunderbuss', 'approve', 'lgtm', 'sweep', 'authorization'];
+const reservedKeys = ['require_matching_label', 'tide', 'hold', 'wip', 'blunderbuss', 'approve', 'lgtm', 'sweep', 'authorization'];
 const authorizationPolicies = ['anyone', 'collaborators', 'members', 'trusted'];
 const reviewAuthorizationPolicies = ['members', 'trusted'];
 const authorizationKeys = ['labels', 'hold', 'close', 'review', 'users'];
@@ -41435,7 +41438,7 @@ function isNotFound(error) {
  * Both forms share one file. Legacy documents are a flat map of label
  * sections, and one of those sections is commonly named `labels` (the /label
  * allowlist, a plain list). So: a top level `labels` that is a *mapping* marks
- * the new form, where `require_matching_label`, `tide`, `hold`, `blunderbuss`,
+ * the new form, where `require_matching_label`, `tide`, `hold`, `wip`, `blunderbuss`,
  * `approve`, `lgtm`, `sweep` and `authorization` may sit alongside it and the /label allowlist is the section `labels.labels`. A
  * document without `labels` that carries one of those reserved keys is also
  * the new form. Anything else is a legacy document and every key must be a
@@ -41474,6 +41477,9 @@ function parseProwConfig(source, text) {
     }
     if (loaded.hold !== undefined) {
         config.hold = normalizeHold(source, loaded.hold);
+    }
+    if (loaded.wip !== undefined) {
+        config.wip = normalizeWip(source, loaded.wip);
     }
     if (loaded.blunderbuss !== undefined) {
         config.blunderbuss = normalizeBlunderbuss(source, loaded.blunderbuss);
@@ -41618,6 +41624,47 @@ function normalizeHold(source, raw) {
     }
     return stripUndefined({ label: raw.label });
 }
+function normalizeWip(source, raw) {
+    // `wip:` with nothing under it turns the plugin on with the defaults
+    if (raw === null) {
+        return {};
+    }
+    if (!isMapping(raw)) {
+        throw new Error(`${source}: wip must be a mapping`);
+    }
+    if (raw.drafts !== undefined && typeof raw.drafts !== 'boolean') {
+        throw new Error(`${source}: wip.drafts must be a boolean`);
+    }
+    if (raw.label !== undefined && (typeof raw.label !== 'string' || raw.label === '')) {
+        throw new Error(`${source}: wip.label must be a non-empty string`);
+    }
+    if (raw.title_regexp !== undefined) {
+        if (typeof raw.title_regexp !== 'string' || raw.title_regexp === '') {
+            throw new Error(`${source}: wip.title_regexp must be a non-empty string`);
+        }
+        try {
+            compilePattern(raw.title_regexp);
+        }
+        catch (e) {
+            throw new Error(`${source}: wip.title_regexp does not compile: ${e}`);
+        }
+    }
+    return stripUndefined({
+        label: raw.label,
+        title_regexp: raw.title_regexp,
+        drafts: raw.drafts,
+    });
+}
+/**
+ * compilePattern compiles a Prow (Go RE2) style pattern: a leading `(?i)`,
+ * which JavaScript does not accept, becomes the `i` flag.
+ *
+ * @param pattern - the regular expression source
+ */
+function compilePattern(pattern) {
+    const insensitive = pattern.startsWith('(?i)');
+    return new RegExp(insensitive ? pattern.slice('(?i)'.length) : pattern, insensitive ? 'i' : '');
+}
 function normalizeBlunderbuss(source, raw) {
     if (!isMapping(raw)) {
         throw new Error(`${source}: blunderbuss must be a mapping`);
@@ -41755,7 +41802,7 @@ function resolveSweepLookback(sweep) {
 }
 /**
  * mergeProwConfig layers `over` on top of `base`: label sections replace per
- * key, require_matching_label rules concatenate, tide, hold, blunderbuss,
+ * key, require_matching_label rules concatenate, tide, hold, wip, blunderbuss,
  * approve, lgtm, sweep and authorization shallow-merge, except that
  * `authorization.users` is the union of both tiers.
  *
@@ -41768,6 +41815,7 @@ function mergeProwConfig(base, over) {
         require_matching_label: [...(base.require_matching_label ?? []), ...(over.require_matching_label ?? [])],
         tide: { ...base.tide, ...over.tide },
         hold: { ...base.hold, ...over.hold },
+        wip: base.wip === undefined && over.wip === undefined ? undefined : { ...base.wip, ...over.wip },
         blunderbuss: { ...base.blunderbuss, ...over.blunderbuss },
         approve: { ...base.approve, ...over.approve },
         lgtm: { ...base.lgtm, ...over.lgtm },
@@ -41830,6 +41878,15 @@ function toMergeMethod(input) {
  */
 function resolveHoldLabel(hold) {
     return hold.label ?? defaultHoldLabel;
+}
+/**
+ * resolveWipLabel returns the label the wip plugin maintains: `wip.label`,
+ * else Prow's `do-not-merge/work-in-progress`.
+ *
+ * @param wip - the merged wip section
+ */
+function resolveWipLabel(wip) {
+    return wip.label ?? defaultWipLabel;
 }
 /**
  * resolveAuthorization applies the defaults to a merged authorization
@@ -43816,6 +43873,7 @@ const builtinLabelDefaults = {
     'approved': { color: '0ffa16', description: 'Indicates a PR has been approved by an approver from all required OWNERS files.' },
     'hold': { color: 'e11d21', description: 'Indicates that a PR should not merge because someone has issued a /hold command.' },
     'do-not-merge/hold': { color: 'e11d21', description: 'Indicates that a PR should not merge because someone has issued a /hold command.' },
+    'do-not-merge/work-in-progress': { color: 'e11d21', description: 'Indicates that a PR should not merge because it is a work in progress.' },
     'help wanted': { color: '006b75', description: 'Denotes an issue that needs help from a contributor. Must meet "help wanted" guidelines.' },
     'good first issue': { color: '7057ff', description: 'Denotes an issue ready for a new contributor, according to the "help wanted" guidelines.' },
     'ok-to-test': { color: '15dd18', description: 'Indicates a non-member PR verified by an org member that is safe to test.' },
@@ -43830,7 +43888,7 @@ const needsLabelColor = 'ededed';
  * sections (prefixed `<key>/<value>`, the `/label` allowlist verbatim), the
  * built-in `/lifecycle`, `/stage` and `/status` values where the yaml has no
  * section, the labels the action's own commands apply (`hold.label` and
- * the legacy `hold`, `ok-to-test`), and every `require_matching_label` missing label. Names are unique
+ * the legacy `hold`, `ok-to-test`, `wip.label` when a `wip` section is present), and every `require_matching_label` missing label. Names are unique
  * case-insensitively (first definition wins) and sorted.
  *
  * @param config - the merged prow configuration
@@ -43852,6 +43910,9 @@ function desiredLabels(config) {
     const holdLabels = [resolveHoldLabel(config.hold), legacyHoldLabel];
     for (const name of ['lgtm', 'approved', ...holdLabels, 'help wanted', 'good first issue', okToTestLabel]) {
         labels.push({ name });
+    }
+    if (config.wip !== undefined) {
+        labels.push({ name: resolveWipLabel(config.wip) });
     }
     for (const rule of config.require_matching_label) {
         labels.push({ name: rule.missing_label });
@@ -45812,7 +45873,102 @@ function requireMatchingLabel_sameLabel(a, b) {
     return a.toLowerCase() === b.toLowerCase();
 }
 
+;// CONCATENATED MODULE: ./lib/plugins/wip.js
+
+
+
+
+const wip_triggerActions = new Set(['opened', 'reopened', 'edited', 'ready_for_review', 'converted_to_draft']);
+/**
+ * isWorkInProgress decides, like Prow's wip plugin, whether a pull request
+ * is a work in progress: its title matches `title_regexp` (default Prow's
+ * `(?i)^\W?WIP\W`), or it is a draft and `drafts` is on (the default).
+ *
+ * @param pr - the pull request
+ * @param wip - the merged wip section
+ */
+function isWorkInProgress(pr, wip) {
+    return ((wip.drafts ?? true) && pr.draft === true) || compilePattern(wip.title_regexp ?? defaultWipTitleRegexp).test(pr.title);
+}
+/**
+ * wipVerdict says what keeps the label in sync with the pull request:
+ * nothing when it already is.
+ *
+ * @param pr - the pull request
+ * @param wip - the merged wip section
+ */
+function wipVerdict(pr, wip) {
+    const label = resolveWipLabel(wip);
+    const hasLabel = pr.labels.some(l => l.name === label);
+    const inProgress = isWorkInProgress(pr, wip);
+    if (inProgress && !hasLabel) {
+        return 'add';
+    }
+    if (!inProgress && hasLabel) {
+        return 'remove';
+    }
+    return 'none';
+}
+/**
+ * wip is the `pull_request` / `pull_request_target` handler modelled on
+ * Prow's wip plugin: on `opened`, `reopened`, `edited`, `ready_for_review`
+ * and `converted_to_draft` it adds `wip.label` (default
+ * `do-not-merge/work-in-progress`) to a draft or a pull request whose title
+ * matches `wip.title_regexp`, and removes it from one that is neither. It
+ * runs only when the prow configuration has a `wip` section. tide runs
+ * after it in the same event, so a pull request the removal unblocks is
+ * evaluated for merge right away: the token's own label write raises no
+ * event.
+ *
+ * @param context - the github context of the current action event
+ */
+async function wip(context = platform_platform().context()) {
+    const action = context.payload.action;
+    if (action === undefined || !wip_triggerActions.has(action)) {
+        platform_platform().log.debug(`wip: skipping ${action} action`);
+        return;
+    }
+    const pr = context.payload.pull_request;
+    if (pr === undefined) {
+        throw new Error(`github context payload missing pull request: ${JSON.stringify(context.payload)}`);
+    }
+    const octokit = newOctokitFromInputs();
+    const config = await loadProwConfig(octokit, context);
+    if (config.wip === undefined) {
+        platform_platform().log.debug('wip: not configured');
+        return;
+    }
+    await syncWipLabel(octokit, context, { number: pr.number, title: pr.title, draft: pr.draft, labels: pr.labels }, config.wip);
+}
+/**
+ * syncWipLabel adds or removes the work-in-progress label so that it
+ * matches the pull request; it makes no request when the label is already
+ * right.
+ *
+ * @param octokit - a hydrated github client
+ * @param context - the github context of the current action event
+ * @param pr - the pull request, as the payload or `GET /pulls` gives it
+ * @param wip - the merged wip section
+ */
+async function syncWipLabel(octokit, context, pr, wip) {
+    const label = resolveWipLabel(wip);
+    const verdict = wipVerdict(pr, wip);
+    switch (verdict) {
+        case 'add':
+            platform_platform().log.info(`wip: #${pr.number} is a work in progress, adding ${label}`);
+            await labelIssue(octokit, context, pr.number, [label]);
+            break;
+        case 'remove':
+            platform_platform().log.info(`wip: #${pr.number} is no longer a work in progress, removing ${label}`);
+            await removeLabels(octokit, context, pr.number, [label]);
+            break;
+        default:
+            platform_platform().log.debug(`wip: ${label} is already correct on #${pr.number}`);
+    }
+}
+
 ;// CONCATENATED MODULE: ./lib/cronJobs/sweep.js
+
 
 
 
@@ -45833,7 +45989,7 @@ const pageSize = 100;
  * `pull_request` and `pull_request_review` handlers would have done with a
  * write token, in their order: the `require_matching_label` rules, the OWNERS
  * labels, blunderbuss on a fresh pull request nobody reviews yet, the
- * approval, the pending runs of a pull request labeled `ok-to-test`, then the merge path (lgtm binding, mergeability, merge). Each
+ * approval, the pending runs of a pull request labeled `ok-to-test`, the work-in-progress label (`wip`), then the merge path (lgtm binding, mergeability, merge). Each
  * pull request is evaluated sequentially, a few pull requests at a time; a
  * failure on one is collected and the rest still run. The run fails at the
  * end listing the failures.
@@ -45906,6 +46062,7 @@ async function sweepPullRequest(octokit, context, pr, plugins) {
         platform_platform().log.info(`sweep: #${pr.number} ${outcome.result} with ${outcome.errors.length} error(s)`);
         return outcome;
     }
+    const wip = plugins.config.wip;
     const ownersSteps = [
         ['owners-label', () => applyOwnersLabels(octokit, context, pr.number)],
         ['blunderbuss', () => plugins.reviewers.delay > 0
@@ -45917,6 +46074,7 @@ async function sweepPullRequest(octokit, context, pr, plugins) {
         ['require-matching-label', () => enforceRequiredLabels(octokit, context, { issueNumber: pr.number, isPullRequest: true })],
         ...(hasOwners ? ownersSteps : []),
         ['ok-to-test', () => approveIfTrusted(octokit, context, pr)],
+        ...(wip === undefined ? [] : [['wip', () => syncWipLabel(octokit, context, pr, wip)]]),
         ['tide', async () => {
                 const verdict = await evaluateMerge(octokit, context, pr.number, tide, plugins.lgtm, { once: true });
                 if (verdict.result === 'failed') {
@@ -47565,8 +47723,9 @@ async function onPrLgtm(context) {
 
 
 
-/** handlers that run on every `pull_request` / `pull_request_target` event, in this order, next to the `jobs` input; lgtm binds a hand-applied label and approve applies its label before tide reads them; ok-to-test approves the pending runs of a trusted pull request */
-const pullRequestHandlers = [requireMatchingLabel, ownersLabel, blunderbuss, lgtmOnPullRequest, approveOnPullRequest, okToTestOnPullRequest, tideOnPullRequest];
+
+/** handlers that run on every `pull_request` / `pull_request_target` event, in this order, next to the `jobs` input; lgtm binds a hand-applied label and approve applies its label before tide reads them; ok-to-test approves the pending runs of a trusted pull request; wip syncs its label right before tide, so a pull request it unblocks is evaluated in the same run */
+const pullRequestHandlers = [requireMatchingLabel, ownersLabel, blunderbuss, lgtmOnPullRequest, approveOnPullRequest, okToTestOnPullRequest, wip, tideOnPullRequest];
 /**
  * This method handles any pull-request configuration for configured workflows:
  * the registered handlers and the `jobs` input. The `lgtm` job only acts on

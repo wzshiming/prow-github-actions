@@ -11,6 +11,7 @@ import { lgtmSettings } from '../plugins/lgtmBinding'
 import { applyOwnersLabels } from '../plugins/ownersLabel'
 import { enforceRequiredLabels } from '../plugins/requireMatchingLabel'
 import { evaluateMerge, loadTide, successfulResults } from '../plugins/tide'
+import { syncWipLabel } from '../plugins/wip'
 import { loadProwConfig, resolveSweepLookback } from '../utils/config'
 import { newOctokitFromInputs } from '../utils/octokit'
 import { branchHasOwners } from '../utils/owners'
@@ -41,7 +42,7 @@ const pageSize = 100
  * `pull_request` and `pull_request_review` handlers would have done with a
  * write token, in their order: the `require_matching_label` rules, the OWNERS
  * labels, blunderbuss on a fresh pull request nobody reviews yet, the
- * approval, the pending runs of a pull request labeled `ok-to-test`, then the merge path (lgtm binding, mergeability, merge). Each
+ * approval, the pending runs of a pull request labeled `ok-to-test`, the work-in-progress label (`wip`), then the merge path (lgtm binding, mergeability, merge). Each
  * pull request is evaluated sequentially, a few pull requests at a time; a
  * failure on one is collected and the rest still run. The run fails at the
  * end listing the failures.
@@ -141,6 +142,7 @@ async function sweepPullRequest(octokit: Octokit, context: Context, pr: PullsLis
     platform().log.info(`sweep: #${pr.number} ${outcome.result} with ${outcome.errors.length} error(s)`)
     return outcome
   }
+  const wip = plugins.config.wip
   const ownersSteps: Step[] = [
     ['owners-label', () => applyOwnersLabels(octokit, context, pr.number)],
     ['blunderbuss', () => plugins.reviewers.delay > 0
@@ -152,6 +154,7 @@ async function sweepPullRequest(octokit: Octokit, context: Context, pr: PullsLis
     ['require-matching-label', () => enforceRequiredLabels(octokit, context, { issueNumber: pr.number, isPullRequest: true })],
     ...(hasOwners ? ownersSteps : []),
     ['ok-to-test', () => approveIfTrusted(octokit, context, pr)],
+    ...(wip === undefined ? [] : [['wip', () => syncWipLabel(octokit, context, pr, wip)] as Step]),
     ['tide', async () => {
       const verdict = await evaluateMerge(octokit, context, pr.number, tide, plugins.lgtm, { once: true })
       if (verdict.result === 'failed') {
