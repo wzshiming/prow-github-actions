@@ -20,7 +20,7 @@ const registryDefaults = [
   'status/in-review',
 ]
 
-const actionManaged = ['approved', 'do-not-merge/hold', 'good first issue', 'help wanted', 'hold', 'lgtm', 'ok-to-test']
+const actionManaged = ['approved', 'do-not-merge/hold', 'do-not-merge/work-in-progress', 'good first issue', 'help wanted', 'hold', 'lgtm', 'ok-to-test']
 
 function names(config: ProwConfig): string[] {
   return desiredLabels(config).map(label => label.name)
@@ -113,14 +113,14 @@ labels:
     expect(names(configFrom('hold:\n  label: hold\n')).filter(name => name === 'hold')).toHaveLength(1)
   })
 
-  it('includes the wip label, with its built-in color, only with a wip section', () => {
-    expect(names(configFrom(''))).not.toContain('do-not-merge/work-in-progress')
-    expect(desiredLabels(configFrom('wip: {}\n')).find(l => l.name === 'do-not-merge/work-in-progress')).toEqual({
+  it('includes the wip label with its built-in color, or the configured wip.label instead', () => {
+    expect(desiredLabels(configFrom('')).find(l => l.name === 'do-not-merge/work-in-progress')).toEqual({
       name: 'do-not-merge/work-in-progress',
       color: 'e11d21',
       description: 'Indicates that a PR should not merge because it is a work in progress.',
     })
     expect(names(configFrom('wip:\n  label: wip\n'))).toContain('wip')
+    expect(names(configFrom('wip:\n  label: wip\n'))).not.toContain('do-not-merge/work-in-progress')
   })
 
   it('includes every require_matching_label missing label with the needs- color', () => {

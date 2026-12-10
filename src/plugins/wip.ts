@@ -56,8 +56,7 @@ export function wipVerdict(pr: WipSubject, wip: WipConfig): WipVerdict {
  * Prow's wip plugin: on `opened`, `reopened`, `edited`, `ready_for_review`
  * and `converted_to_draft` it adds `wip.label` (default
  * `do-not-merge/work-in-progress`) to a draft or a pull request whose title
- * matches `wip.title_regexp`, and removes it from one that is neither. It
- * runs only when the prow configuration has a `wip` section. tide runs
+ * matches `wip.title_regexp`, and removes it from one that is neither. tide runs
  * after it in the same event, so a pull request the removal unblocks is
  * evaluated for merge right away: the token's own label write raises no
  * event.
@@ -78,11 +77,6 @@ export async function wip(context: Context = platform().context()): Promise<void
 
   const octokit = newOctokitFromInputs()
   const config = await loadProwConfig(octokit, context)
-  if (config.wip === undefined) {
-    platform().log.debug('wip: not configured')
-    return
-  }
-
   await syncWipLabel(octokit, context, { number: pr.number, title: pr.title, draft: pr.draft, labels: pr.labels }, config.wip)
 }
 

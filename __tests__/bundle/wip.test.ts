@@ -6,7 +6,7 @@ import labelFileContents from '../fixtures/labels/labelFileContentsResp.json'
 import pullReqListPulls from '../fixtures/pullReq/pullReqListPulls.json'
 import pullReqOpenedEvent from '../fixtures/pullReq/pullReqOpenedEvent.json'
 import { start } from './fakeGithub'
-import { configReads, helpersFor, ownersProbe, queueRead, repo, repoLabels, token } from './helpers'
+import { configReads, helpersFor, queueRead, repo, repoLabels, token } from './helpers'
 import { runBundle } from './runBundle'
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -16,7 +16,7 @@ vi.setConfig({ testTimeout: 30_000 })
 // same run (the token's own label write raises no event)
 describe('dist/index.js wip', () => {
   let gh: FakeGithub
-  const { calls, expectRequests } = helpersFor(() => gh)
+  const { expectRequests } = helpersFor(() => gh)
 
   const label = 'do-not-merge/work-in-progress'
   const head = pullReqOpenedEvent.pull_request.head.sha
@@ -114,15 +114,16 @@ describe('dist/index.js wip', () => {
     expect(gh.requestsMatching('POST', /./)).toEqual([])
   })
 
-  it('without a wip section leaves a WIP title alone', async () => {
+  it('without a wip section adds the label with the defaults', async () => {
     routeConfig('tide:\n  labels: [lgtm]\n')
+    gh.route('GET', `${repo}/labels`, repoLabels(label))
+    gh.route('POST', `${repo}/issues/1/labels`, { status: 200, body: [] })
 
     const result = await run('converted_to_draft', { title: 'WIP: Update the README', draft: true, labels: [] })
 
     expect(result.status, result.stdout).toBe(0)
     expect(result.errors).toEqual([])
-    expect(calls()).not.toContain(addition)
-    expect(calls()).not.toContain(ownersProbe)
+    expectRequests(configReads({ repo: '.github/prow.yaml' }), [labelsRead, addition])
   })
 })
 
@@ -166,8 +167,8 @@ describe('dist/index.js wip in the scheduled jobs', () => {
   }
 
   it('sweep: adds the label to a WIP title and leaves a ready pull request alone', async () => {
-    // a bare `wip:` turns the plugin on with the defaults
-    routeConfig('wip:\n')
+    // no wip section: the defaults apply
+    routeConfig('tide:\n  labels: [lgtm]\n')
     const wip = listed(1, '[WIP] fork change')
     const ready = listed(2, 'fork change')
     gh.route('GET', new RegExp(`^${repo}/pulls\\?`), req => ({ status: 200, body: new URL(req.path, gh.url).searchParams.get('page') === '1' ? [wip, ready] : [] }))

@@ -41625,10 +41625,6 @@ function normalizeHold(source, raw) {
     return stripUndefined({ label: raw.label });
 }
 function normalizeWip(source, raw) {
-    // `wip:` with nothing under it turns the plugin on with the defaults
-    if (raw === null) {
-        return {};
-    }
     if (!isMapping(raw)) {
         throw new Error(`${source}: wip must be a mapping`);
     }
@@ -41815,7 +41811,7 @@ function mergeProwConfig(base, over) {
         require_matching_label: [...(base.require_matching_label ?? []), ...(over.require_matching_label ?? [])],
         tide: { ...base.tide, ...over.tide },
         hold: { ...base.hold, ...over.hold },
-        wip: base.wip === undefined && over.wip === undefined ? undefined : { ...base.wip, ...over.wip },
+        wip: { ...base.wip, ...over.wip },
         blunderbuss: { ...base.blunderbuss, ...over.blunderbuss },
         approve: { ...base.approve, ...over.approve },
         lgtm: { ...base.lgtm, ...over.lgtm },
@@ -43888,7 +43884,7 @@ const needsLabelColor = 'ededed';
  * sections (prefixed `<key>/<value>`, the `/label` allowlist verbatim), the
  * built-in `/lifecycle`, `/stage` and `/status` values where the yaml has no
  * section, the labels the action's own commands apply (`hold.label` and
- * the legacy `hold`, `ok-to-test`, `wip.label` when a `wip` section is present), and every `require_matching_label` missing label. Names are unique
+ * the legacy `hold`, `ok-to-test`, `wip.label`), and every `require_matching_label` missing label. Names are unique
  * case-insensitively (first definition wins) and sorted.
  *
  * @param config - the merged prow configuration
@@ -43911,9 +43907,7 @@ function desiredLabels(config) {
     for (const name of ['lgtm', 'approved', ...holdLabels, 'help wanted', 'good first issue', okToTestLabel]) {
         labels.push({ name });
     }
-    if (config.wip !== undefined) {
-        labels.push({ name: resolveWipLabel(config.wip) });
-    }
+    labels.push({ name: resolveWipLabel(config.wip) });
     for (const rule of config.require_matching_label) {
         labels.push({ name: rule.missing_label });
     }
@@ -45914,8 +45908,7 @@ function wipVerdict(pr, wip) {
  * Prow's wip plugin: on `opened`, `reopened`, `edited`, `ready_for_review`
  * and `converted_to_draft` it adds `wip.label` (default
  * `do-not-merge/work-in-progress`) to a draft or a pull request whose title
- * matches `wip.title_regexp`, and removes it from one that is neither. It
- * runs only when the prow configuration has a `wip` section. tide runs
+ * matches `wip.title_regexp`, and removes it from one that is neither. tide runs
  * after it in the same event, so a pull request the removal unblocks is
  * evaluated for merge right away: the token's own label write raises no
  * event.
@@ -45934,10 +45927,6 @@ async function wip(context = platform_platform().context()) {
     }
     const octokit = newOctokitFromInputs();
     const config = await loadProwConfig(octokit, context);
-    if (config.wip === undefined) {
-        platform_platform().log.debug('wip: not configured');
-        return;
-    }
     await syncWipLabel(octokit, context, { number: pr.number, title: pr.title, draft: pr.draft, labels: pr.labels }, config.wip);
 }
 /**
@@ -46062,7 +46051,6 @@ async function sweepPullRequest(octokit, context, pr, plugins) {
         platform_platform().log.info(`sweep: #${pr.number} ${outcome.result} with ${outcome.errors.length} error(s)`);
         return outcome;
     }
-    const wip = plugins.config.wip;
     const ownersSteps = [
         ['owners-label', () => applyOwnersLabels(octokit, context, pr.number)],
         ['blunderbuss', () => plugins.reviewers.delay > 0
@@ -46074,7 +46062,7 @@ async function sweepPullRequest(octokit, context, pr, plugins) {
         ['require-matching-label', () => enforceRequiredLabels(octokit, context, { issueNumber: pr.number, isPullRequest: true })],
         ...(hasOwners ? ownersSteps : []),
         ['ok-to-test', () => approveIfTrusted(octokit, context, pr)],
-        ...(wip === undefined ? [] : [['wip', () => syncWipLabel(octokit, context, pr, wip)]]),
+        ['wip', () => syncWipLabel(octokit, context, { ...pr, labels: pr.labels ?? [] }, plugins.config.wip)],
         ['tide', async () => {
                 const verdict = await evaluateMerge(octokit, context, pr.number, tide, plugins.lgtm, { once: true });
                 if (verdict.result === 'failed') {

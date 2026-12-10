@@ -296,7 +296,7 @@ describe('sweep on a repository without OWNERS files', () => {
     expect(await add.body()).toEqual({ labels: ['needs-kind'] })
   })
 
-  it('with a wip section syncs the work-in-progress label from the listing before the merge path, which then sees it', async () => {
+  it('syncs the work-in-progress label from the listing before the merge path, which then sees it', async () => {
     server.use(prowYaml('wip: {}\n'))
     const items = [
       { ...pull({ number: 1, labels: ['lgtm'], updated: ago(60_000) }), title: 'WIP: not yet' },
@@ -323,15 +323,6 @@ describe('sweep on a repository without OWNERS files', () => {
     await expect(sweep(context)).resolves.toEqual({ candidates: [1, 2, 3], merged: [2], enqueued: [], failures: [] })
     expect(await add.body()).toEqual({ labels: ['do-not-merge/work-in-progress'] })
     await expect(remove.called()).resolves.toBe('called')
-  })
-
-  it('without a wip section leaves a WIP title alone', async () => {
-    servePulls([{ number: 1 }])
-    const add = new utils.ObserveRequest()
-    server.use(http.post(`${repo}/issues/1/labels`, utils.mockResponse(200, [], add)))
-
-    await expect(sweep(context)).resolves.toMatchObject({ failures: [] })
-    await expect(add.notCalled()).resolves.toBe('not called')
   })
 
   it('on a branch that requires a merge queue the pr is enqueued and counted, and the summary says so', async () => {
@@ -484,6 +475,9 @@ describe('sweep on a repository with OWNERS files', () => {
         return json([{ id: 1, state: 'COMMENTED', user: { login: 'bob' } }])
       }),
       http.post(`${repo}/pulls/:number/requested_reviewers`, utils.mockResponse(201, {}, reviewers)),
+      // the wip step labels the draft #3
+      utils.repoHasLabels(['area/sdk', 'approved', 'do-not-merge/work-in-progress', 'lgtm', 'needs-kind']),
+      http.post(`${repo}/issues/3/labels`, utils.mockResponse(200, [])),
     )
 
     await expect(sweep(context)).resolves.toMatchObject({ failures: [] })
