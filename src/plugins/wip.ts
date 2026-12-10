@@ -1,6 +1,7 @@
 import type { Octokit } from '@octokit/rest'
 import type { WipConfig } from '../utils/config'
 import type { Context } from '../utils/context'
+import type { Verdict } from './requireMatchingLabel'
 
 import { platform } from '../platform'
 import { compilePattern, defaultWipTitleRegexp, loadProwConfig, resolveWipLabel } from '../utils/config'
@@ -15,8 +16,6 @@ export interface WipSubject {
   /** the names of the labels it carries */
   labels: string[]
 }
-
-export type WipVerdict = 'add' | 'remove' | 'none'
 
 const triggerActions = new Set(['opened', 'reopened', 'edited', 'ready_for_review', 'converted_to_draft'])
 
@@ -39,7 +38,7 @@ export function isWorkInProgress(target: WipSubject, wip: WipConfig): boolean {
  * @param target - the pull request
  * @param wip - the merged wip section
  */
-export function wipVerdict(target: WipSubject, wip: WipConfig): WipVerdict {
+export function wipVerdict(target: WipSubject, wip: WipConfig): Verdict {
   const label = resolveWipLabel(wip)
   const hasLabel = target.labels.includes(label)
   const inProgress = isWorkInProgress(target, wip)

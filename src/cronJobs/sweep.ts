@@ -40,9 +40,9 @@ const pageSize = 100
  * sweep is the scheduled job of the `pull_request` install mode: for every
  * open pull request updated within `sweep.lookback` it does what the
  * `pull_request` and `pull_request_review` handlers would have done with a
- * write token, in their order: the `require_matching_label` rules, the OWNERS
+ * write token, in their order: the work-in-progress label (`wip`), the `require_matching_label` rules, the OWNERS
  * labels, blunderbuss on a fresh pull request nobody reviews yet, the
- * approval, the pending runs of a pull request labeled `ok-to-test`, the work-in-progress label (`wip`), then the merge path (lgtm binding, mergeability, merge). Each
+ * approval, the pending runs of a pull request labeled `ok-to-test`, then the merge path (lgtm binding, mergeability, merge). Each
  * pull request is evaluated sequentially, a few pull requests at a time; a
  * failure on one is collected and the rest still run. The run fails at the
  * end listing the failures.
@@ -150,15 +150,15 @@ async function sweepPullRequest(octokit: Octokit, context: Context, pr: PullsLis
     ['approve', () => evaluateApproval(octokit, context, pr.number)],
   ]
   const steps: Step[] = [
-    ['require-matching-label', () => enforceRequiredLabels(octokit, context, { issueNumber: pr.number, isPullRequest: true })],
-    ...(hasOwners ? ownersSteps : []),
-    ['ok-to-test', () => approveIfTrusted(octokit, context, pr)],
     ['wip', () => syncWipLabel(octokit, context, {
       issueNumber: pr.number,
       title: pr.title,
       isDraft: pr.draft === true,
       labels: (pr.labels ?? []).map(label => label.name),
     })],
+    ['require-matching-label', () => enforceRequiredLabels(octokit, context, { issueNumber: pr.number, isPullRequest: true })],
+    ...(hasOwners ? ownersSteps : []),
+    ['ok-to-test', () => approveIfTrusted(octokit, context, pr)],
     ['tide', async () => {
       const verdict = await evaluateMerge(octokit, context, pr.number, tide, plugins.lgtm, { once: true })
       if (verdict.result === 'failed') {

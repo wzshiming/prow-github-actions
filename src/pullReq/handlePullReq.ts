@@ -13,8 +13,8 @@ import { wip } from '../plugins/wip'
 import { runEventHandlers, skipReadOnlyForkRun } from '../utils/events'
 import { onPrLgtm } from './onPrLgtm'
 
-/** handlers that run on every `pull_request` / `pull_request_target` event, in this order, next to the `jobs` input; lgtm binds a hand-applied label and approve applies its label before tide reads them; ok-to-test approves the pending runs of a trusted pull request; wip syncs its label right before tide, so a pull request it unblocks is evaluated in the same run */
-export const pullRequestHandlers: EventHandler[] = [requireMatchingLabel, ownersLabel, blunderbuss, lgtmOnPullRequest, approveOnPullRequest, okToTestOnPullRequest, wip, tideOnPullRequest]
+/** handlers that run on every `pull_request` / `pull_request_target` event, in this order, next to the `jobs` input; lgtm binds a hand-applied label and approve applies its label before tide reads them; ok-to-test approves the pending runs of a trusted pull request; wip syncs its label first, so the require_matching_label rules and tide see it in the same run */
+export const pullRequestHandlers: EventHandler[] = [wip, requireMatchingLabel, ownersLabel, blunderbuss, lgtmOnPullRequest, approveOnPullRequest, okToTestOnPullRequest, tideOnPullRequest]
 
 /**
  * This method handles any pull-request configuration for configured workflows:

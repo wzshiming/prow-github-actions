@@ -30,7 +30,7 @@ afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
 
 it('registers require-matching-label, owners-label, blunderbuss, lgtm, approve, ok-to-test, wip and tide, in that order', () => {
-  expect(registeredHandlers).toEqual([requireMatchingLabel, ownersLabel, blunderbuss, lgtmOnPullRequest, approveOnPullRequest, okToTestOnPullRequest, wip, tideOnPullRequest])
+  expect(registeredHandlers).toEqual([wip, requireMatchingLabel, ownersLabel, blunderbuss, lgtmOnPullRequest, approveOnPullRequest, okToTestOnPullRequest, tideOnPullRequest])
 })
 
 // the lgtm PR job only acts on new commits; the fixture is an `opened` event
