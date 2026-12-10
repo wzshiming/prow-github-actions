@@ -2,6 +2,7 @@ import * as core from '@actions/core'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { handleOpenedBody } from '../../src/issueComment/handleIssueComment'
 import { handleIssues, issueEventHandlers } from '../../src/issues/handleIssues'
 import { requireMatchingLabel } from '../../src/plugins/requireMatchingLabel'
 import issuesLabeledEvent from '../fixtures/issues/issuesLabeledEvent.json'
@@ -23,8 +24,8 @@ describe('handleIssues', () => {
     issueEventHandlers.length = 0
   })
 
-  it('registers require-matching-label', () => {
-    expect(registeredHandlers).toEqual([requireMatchingLabel])
+  it('registers the opened-body commands, then require-matching-label', () => {
+    expect(registeredHandlers).toEqual([handleOpenedBody, requireMatchingLabel])
   })
 
   it('runs every registered handler with the context', async () => {

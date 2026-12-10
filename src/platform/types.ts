@@ -37,7 +37,8 @@ export interface WebhookPayload {
     [key: string]: any
   }
   comment?: {
-    id: number
+    /** absent when the body of an opened issue or pull request stands in for a comment */
+    id?: number
     [key: string]: any
   }
 }

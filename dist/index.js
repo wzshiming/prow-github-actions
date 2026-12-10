@@ -47359,13 +47359,104 @@ async function handleIssueComment(context = platform_platform().context()) {
         platform_platform().log.info(`issue_comment: ignoring the ${action} action; commands run only on created comments`);
         return;
     }
-    const commandConfig = [...new Set(platform_platform().inputs.get('prow-commands', { required: false }).split(/\s+/).filter(command => command !== '').map(command => canonicalCommand(command.toLowerCase())))];
+    const commandConfig = configuredCommands();
     // GitHub allows an empty comment, whose body arrives as null
     const commentBody = context.payload.comment?.body ?? '';
     if (commandConfig.length === 0) {
         platform_platform().fail(`please provide a list of space delimited commands / jobs to run. None found`);
         return;
     }
+    const failures = await runCommands(context, commandConfig, commentBody, { checkRequiredLabels: true });
+    if (failures.length > 0) {
+        platform_platform().fail(failures.join('; '));
+    }
+}
+/**
+ * handleOpenedBody is the `issues` / `pull_request` event handler that runs
+ * the commands found in the body of a newly opened issue or pull request, as
+ * Prow does: the body is treated as a comment written by the author, under the
+ * same `prow-commands` list, parser and authorization. Only `opened` runs it,
+ * so editing the body never replays a command. Text inside HTML comments
+ * (`<!-- /kind bug -->` in a template) is not a command. Without a
+ * `prow-commands` input nothing runs. The `require_matching_label` check is
+ * left to the handler registered after this one; on a pull request the merge
+ * gate is evaluated after a command that writes labels, like on a comment.
+ *
+ * @param context - the github context of the current action event
+ */
+async function handleOpenedBody(context = platform_platform().context()) {
+    if (context.payload.action !== 'opened') {
+        return;
+    }
+    const commandConfig = configuredCommands();
+    if (commandConfig.length === 0) {
+        platform_platform().log.debug('body commands: no prow-commands configured');
+        return;
+    }
+    const commentContext = bodyAsComment(context);
+    if (commentContext === undefined) {
+        return;
+    }
+    const body = commentContext.payload.comment.body;
+    if (!commandConfig.some(command => commandForms(command).some(form => hasCommand(form, body)))) {
+        platform_platform().log.debug('body commands: the body carries no configured command');
+        return;
+    }
+    const failures = await runCommands(commentContext, commandConfig, body, { checkRequiredLabels: false });
+    if (failures.length > 0) {
+        throw new Error(failures.join('; '));
+    }
+}
+/**
+ * bodyAsComment builds the comment-shaped context the command handlers read
+ * (`payload.issue`, `payload.comment`) from an `issues` or `pull_request`
+ * payload: the comment is the body, written by the author. undefined when the
+ * payload carries neither, or no author.
+ *
+ * @param context - the github context of an `issues` or `pull_request` event
+ */
+function bodyAsComment(context) {
+    const { payload } = context;
+    const pull = payload.pull_request;
+    const issue = pull !== undefined
+        ? {
+            ...pull,
+            // an issue_comment payload marks a pull request with this link object
+            pull_request: { url: pull.url, html_url: pull.html_url, diff_url: pull.diff_url, patch_url: pull.patch_url },
+        }
+        : payload.issue;
+    if (issue === undefined || typeof issue.user?.login !== 'string') {
+        return undefined;
+    }
+    return {
+        ...context,
+        payload: {
+            ...payload,
+            action: 'created',
+            issue,
+            // no comment exists, so no id: a handler that reacts to the comment skips
+            comment: {
+                body: stripHtmlComments(issue.body ?? ''),
+                user: issue.user,
+                html_url: issue.html_url,
+            },
+        },
+    };
+}
+/**
+ * stripHtmlComments removes `<!-- ... -->` comments, which GitHub does not
+ * render, so a template's commented-out hint is not a command. An unclosed
+ * `<!--` hides the rest of the body, as it does when rendered.
+ *
+ * @param body - an issue or pull request body
+ */
+function stripHtmlComments(body) {
+    return body.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+}
+function configuredCommands() {
+    return [...new Set(platform_platform().inputs.get('prow-commands', { required: false }).split(/\s+/).filter(command => command !== '').map(command => canonicalCommand(command.toLowerCase())))];
+}
+async function runCommands(context, commandConfig, commentBody, options) {
     const results = await Promise.all(commandConfig.map(async (command) => {
         if (!commandForms(command).some(form => hasCommand(form, commentBody))) {
             return 'unmatched';
@@ -47391,12 +47482,11 @@ async function handleIssueComment(context = platform_platform().context()) {
         .filter(result => result instanceof Error)
         .map(commandError => `${new TypeError(`error handling issue comment: ${commandError}`)}`);
     if (commandConfig.some((command, i) => results[i] !== 'unmatched' && changesLabels(command))) {
-        const alreadyChecked = commandConfig.includes('/check-required-labels') && hasCommand('/check-required-labels', commentBody);
+        const alreadyChecked = !options.checkRequiredLabels
+            || (commandConfig.includes('/check-required-labels') && hasCommand('/check-required-labels', commentBody));
         failures.push(...await handleIssueComment_sweep(context, alreadyChecked));
     }
-    if (failures.length > 0) {
-        platform_platform().fail(failures.join('; '));
-    }
+    return failures;
 }
 // The bot's own label writes fire no `labeled`/`unlabeled` event, so what those events would
 // trigger runs here, after the commands: the needs-* re-check, then the merge gate.
@@ -47499,8 +47589,9 @@ async function runEventHandlers(event, handlers, context) {
 
 
 
-/** handlers that run on every `issues` event */
-const issueEventHandlers = [requireMatchingLabel];
+
+/** handlers that run on every `issues` event, in this order: the commands in an opened issue's body apply their labels before the required labels are checked */
+const issueEventHandlers = [handleOpenedBody, requireMatchingLabel];
 /**
  * Dispatches an `issues` event to the registered handlers.
  *
@@ -47565,8 +47656,9 @@ async function onPrLgtm(context) {
 
 
 
-/** handlers that run on every `pull_request` / `pull_request_target` event, in this order, next to the `jobs` input; lgtm binds a hand-applied label and approve applies its label before tide reads them; ok-to-test approves the pending runs of a trusted pull request */
-const pullRequestHandlers = [requireMatchingLabel, ownersLabel, blunderbuss, lgtmOnPullRequest, approveOnPullRequest, okToTestOnPullRequest, tideOnPullRequest];
+
+/** handlers that run on every `pull_request` / `pull_request_target` event, in this order, next to the `jobs` input; the commands in an opened pull request's body run first, so their labels are on it before the required labels are checked; lgtm binds a hand-applied label and approve applies its label before tide reads them; ok-to-test approves the pending runs of a trusted pull request */
+const pullRequestHandlers = [handleOpenedBody, requireMatchingLabel, ownersLabel, blunderbuss, lgtmOnPullRequest, approveOnPullRequest, okToTestOnPullRequest, tideOnPullRequest];
 /**
  * This method handles any pull-request configuration for configured workflows:
  * the registered handlers and the `jobs` input. The `lgtm` job only acts on

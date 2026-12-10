@@ -2,6 +2,7 @@ import * as core from '@actions/core'
 import { http } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { handleOpenedBody } from '../../src/issueComment/handleIssueComment'
 import { okToTestOnPullRequest } from '../../src/issueComment/trigger'
 import { approveOnPullRequest } from '../../src/plugins/approve'
 import { blunderbuss } from '../../src/plugins/blunderbuss'
@@ -28,8 +29,8 @@ beforeEach(() => {
 afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
 
-it('registers require-matching-label, owners-label, blunderbuss, lgtm, approve, ok-to-test and tide, in that order', () => {
-  expect(registeredHandlers).toEqual([requireMatchingLabel, ownersLabel, blunderbuss, lgtmOnPullRequest, approveOnPullRequest, okToTestOnPullRequest, tideOnPullRequest])
+it('registers the opened-body commands, require-matching-label, owners-label, blunderbuss, lgtm, approve, ok-to-test and tide, in that order', () => {
+  expect(registeredHandlers).toEqual([handleOpenedBody, requireMatchingLabel, ownersLabel, blunderbuss, lgtmOnPullRequest, approveOnPullRequest, okToTestOnPullRequest, tideOnPullRequest])
 })
 
 // the lgtm PR job only acts on new commits; the fixture is an `opened` event

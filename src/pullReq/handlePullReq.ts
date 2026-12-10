@@ -1,6 +1,7 @@
 import type { Context } from '../utils/context'
 import type { EventHandler } from '../utils/events'
 
+import { handleOpenedBody } from '../issueComment/handleIssueComment'
 import { okToTestOnPullRequest } from '../issueComment/trigger'
 import { platform } from '../platform'
 import { approveOnPullRequest } from '../plugins/approve'
@@ -12,8 +13,8 @@ import { tideOnPullRequest } from '../plugins/tide'
 import { runEventHandlers, skipReadOnlyForkRun } from '../utils/events'
 import { onPrLgtm } from './onPrLgtm'
 
-/** handlers that run on every `pull_request` / `pull_request_target` event, in this order, next to the `jobs` input; lgtm binds a hand-applied label and approve applies its label before tide reads them; ok-to-test approves the pending runs of a trusted pull request */
-export const pullRequestHandlers: EventHandler[] = [requireMatchingLabel, ownersLabel, blunderbuss, lgtmOnPullRequest, approveOnPullRequest, okToTestOnPullRequest, tideOnPullRequest]
+/** handlers that run on every `pull_request` / `pull_request_target` event, in this order, next to the `jobs` input; the commands in an opened pull request's body run first, so their labels are on it before the required labels are checked; lgtm binds a hand-applied label and approve applies its label before tide reads them; ok-to-test approves the pending runs of a trusted pull request */
+export const pullRequestHandlers: EventHandler[] = [handleOpenedBody, requireMatchingLabel, ownersLabel, blunderbuss, lgtmOnPullRequest, approveOnPullRequest, okToTestOnPullRequest, tideOnPullRequest]
 
 /**
  * This method handles any pull-request configuration for configured workflows:
