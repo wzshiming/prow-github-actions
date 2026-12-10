@@ -1,7 +1,7 @@
 import * as core from '@actions/core'
 import { describe, expect, it, vi } from 'vitest'
 
-import { defaultAuthorization, defaultHoldLabel, mergeProwConfig, parseProwConfig, resolveAuthorization, resolveHoldLabel, resolveTide } from '../../src/utils/config'
+import { compilePattern, defaultAuthorization, defaultHoldLabel, defaultWipLabel, defaultWipTitleRegexp, mergeProwConfig, parseProwConfig, resolveAuthorization, resolveHoldLabel, resolveTide, resolveWipLabel } from '../../src/utils/config'
 
 const legacy = `
 area:
@@ -299,6 +299,52 @@ describe('parseProwConfig', () => {
     })
   })
 
+  describe('wip', () => {
+    it('accepts an empty or bare section and every field', () => {
+      expect(parseProwConfig('x', 'wip: {}\n')).toEqual({ wip: {} })
+      expect(parseProwConfig('x', 'wip:\n')).toEqual({ wip: {} })
+      expect(parseProwConfig('x', 'wip:\n  label: wip\n  title_regexp: "^DRAFT"\n  drafts: false\n')).toEqual({
+        wip: { label: 'wip', title_regexp: '^DRAFT', drafts: false },
+      })
+    })
+
+    it('resolves the label to do-not-merge/work-in-progress unless configured', () => {
+      expect(defaultWipLabel).toBe('do-not-merge/work-in-progress')
+      expect(defaultWipTitleRegexp).toBe('(?i)^\\W?WIP\\W')
+      expect(resolveWipLabel({})).toBe('do-not-merge/work-in-progress')
+      expect(resolveWipLabel({ label: 'wip' })).toBe('wip')
+    })
+
+    it('stays absent unless a tier has the section, and shallow-merges the tiers that do', () => {
+      const org = parseProwConfig('org', 'wip:\n  label: wip\n')
+      const repo = parseProwConfig('repo', 'wip:\n  drafts: false\n')
+      const none = parseProwConfig('repo', 'labels:\n  kind: [bug]\n')
+
+      expect(mergeProwConfig({}, {}).wip).toBeUndefined()
+      expect(mergeProwConfig(none, none).wip).toBeUndefined()
+      expect(mergeProwConfig(org, none).wip).toEqual({ label: 'wip' })
+      expect(mergeProwConfig(none, repo).wip).toEqual({ drafts: false })
+      expect(mergeProwConfig(org, repo).wip).toEqual({ label: 'wip', drafts: false })
+    })
+
+    it.each([
+      ['a non-mapping', 'wip: true\n', 'x: wip must be a mapping'],
+      ['a non-boolean drafts', 'wip:\n  drafts: 1\n', 'x: wip.drafts must be a boolean'],
+      ['an empty label', 'wip:\n  label: ""\n', 'x: wip.label must be a non-empty string'],
+      ['a non-string title_regexp', 'wip:\n  title_regexp: 1\n', 'x: wip.title_regexp must be a non-empty string'],
+      ['a title_regexp that does not compile', 'wip:\n  title_regexp: "(?i)[wip"\n', 'x: wip.title_regexp does not compile'],
+    ])('rejects %s', (_, text, error) => {
+      expect(() => parseProwConfig('x', text)).toThrow(error)
+    })
+  })
+
+  describe('compilePattern', () => {
+    it('turns a leading (?i) into the i flag and leaves other patterns alone', () => {
+      expect(compilePattern('(?i)^wip')).toEqual(/^wip/i)
+      expect(compilePattern('^WIP')).toEqual(/^WIP/)
+    })
+  })
+
   describe('blunderbuss', () => {
     it('accepts every field', () => {
       expect(parseProwConfig('x', [
@@ -577,6 +623,6 @@ describe('mergeProwConfig', () => {
   })
 
   it('fills every section when both sides are empty', () => {
-    expect(mergeProwConfig({}, {})).toEqual({ labels: {}, require_matching_label: [], tide: {}, hold: {}, blunderbuss: {}, approve: {}, lgtm: {}, sweep: {}, authorization: {} })
+    expect(mergeProwConfig({}, {})).toEqual({ labels: {}, require_matching_label: [], tide: {}, hold: {}, wip: undefined, blunderbuss: {}, approve: {}, lgtm: {}, sweep: {}, authorization: {} })
   })
 })
