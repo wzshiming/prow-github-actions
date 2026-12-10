@@ -1,5 +1,5 @@
 import type { Octokit } from '@octokit/rest'
-import type { DcoConfig } from '../utils/config'
+import type { ProwConfig } from '../utils/config'
 import type { Context } from '../utils/context'
 
 import { platform } from '../platform'
@@ -8,6 +8,16 @@ import { createComment, isBotUser, normalizeLogin } from '../utils/comments'
 import { loadProwConfig } from '../utils/config'
 import { getCurrentLabels, labelIssue, removeLabels } from '../utils/labeling'
 import { newOctokitFromInputs } from '../utils/octokit'
+
+export interface DcoSettings {
+  enabled: boolean
+  skip_dco_check_for_members: boolean
+  skip_dco_check_for_collaborators: boolean
+  /** unset: the repository owner */
+  trusted_org?: string
+  trusted_apps: string[]
+  contributing_path: string
+}
 
 /** the commit status context the check sets on the head commit */
 export const dcoStatusContext = 'dco'
@@ -49,6 +59,24 @@ interface IssueComment {
 }
 
 /**
+ * dcoSettings resolves the `dco` configuration: off by default, nobody
+ * trusted, the policy in `CONTRIBUTING.md`.
+ *
+ * @param config - the merged prow configuration
+ */
+export function dcoSettings(config: ProwConfig): DcoSettings {
+  const raw = config.dco
+  return {
+    enabled: raw.enabled ?? false,
+    skip_dco_check_for_members: raw.skip_dco_check_for_members ?? false,
+    skip_dco_check_for_collaborators: raw.skip_dco_check_for_collaborators ?? false,
+    trusted_org: raw.trusted_org,
+    trusted_apps: raw.trusted_apps ?? [],
+    contributing_path: raw.contributing_path ?? defaultContributingPath,
+  }
+}
+
+/**
  * isSignedOff reports whether a commit message carries a `Signed-off-by:`
  * trailer, compared case-insensitively like Prow does.
  *
@@ -61,7 +89,7 @@ export function isSignedOff(message: string): boolean {
 /**
  * dcoOnPullRequest is the `pull_request` / `pull_request_target` handler: on
  * `opened`, `reopened` and `synchronize` it checks the pull request's
- * commits when a `dco` section is configured.
+ * commits when `dco.enabled` is set.
  *
  * @param context - the github context of the current action event
  */
@@ -105,7 +133,7 @@ export async function checkDcoCommand(context: Context = platform().context()): 
  * sets the `dco` commit status on the head, swaps the `dco-signoff: yes` /
  * `dco-signoff: no` labels and keeps one comment listing the unsigned
  * commits while there are any. Nothing is read beyond the configuration
- * when no `dco` section is configured.
+ * unless `dco.enabled` is set.
  *
  * @param octokit - a hydrated github client
  * @param context - the github context of the current action event
@@ -114,9 +142,9 @@ export async function checkDcoCommand(context: Context = platform().context()): 
  * @param options.onlyUnchecked - skip a head commit that already carries a `dco` status, as the sweep job does
  */
 export async function checkDco(octokit: Octokit, context: Context, number: number, options: { onlyUnchecked?: boolean } = {}): Promise<void> {
-  const config = (await loadProwConfig(octokit, context)).dco
-  if (config === undefined) {
-    platform().log.debug('dco: not configured')
+  const settings = dcoSettings(await loadProwConfig(octokit, context))
+  if (!settings.enabled) {
+    platform().log.debug('dco: dco.enabled is false')
     return
   }
 
@@ -146,9 +174,9 @@ export async function checkDco(octokit: Octokit, context: Context, number: numbe
     throw new Error(`could not list the commits of #${number}: ${e}`)
   }
 
-  const verdict = await evaluateDco(octokit, context, config, commits, pull.commits)
+  const verdict = await evaluateDco(octokit, context, settings, commits, pull.commits)
   const passed = verdict.unsigned.length === 0 && !verdict.truncated
-  const contributing = contributingUrl(context, config)
+  const contributing = contributingUrl(context, settings.contributing_path)
 
   await setStatus(octokit, context, sha, passed, verdict, contributing)
   await swapLabels(octokit, context, number, passed)
@@ -169,17 +197,17 @@ export async function checkDco(octokit: Octokit, context: Context, number: numbe
  *
  * @param octokit - a hydrated github client
  * @param context - the github context of the current action event
- * @param config - the merged `dco` section
+ * @param settings - the resolved `dco` configuration
  * @param commits - the commits GitHub listed
  * @param total - how many commits the pull request has
  */
-export async function evaluateDco(octokit: Octokit, context: Context, config: DcoConfig, commits: PullCommit[], total: number = commits.length): Promise<DcoVerdict> {
+export async function evaluateDco(octokit: Octokit, context: Context, settings: DcoSettings, commits: PullCommit[], total: number = commits.length): Promise<DcoVerdict> {
   const unsigned: PullCommit[] = []
   for (const commit of commits) {
     if ((commit.parents ?? []).length > 1 || isSignedOff(commit.commit.message)) {
       continue
     }
-    if (await isTrustedAuthor(octokit, context, config, commit.author?.login)) {
+    if (await isTrustedAuthor(octokit, context, settings, commit.author?.login)) {
       platform().log.debug(`dco: ${commit.sha.slice(0, 7)} is by trusted ${commit.author?.login}`)
       continue
     }
@@ -189,18 +217,18 @@ export async function evaluateDco(octokit: Octokit, context: Context, config: Dc
   return { unsigned, truncated: total > commits.length }
 }
 
-async function isTrustedAuthor(octokit: Octokit, context: Context, config: DcoConfig, login: string | undefined): Promise<boolean> {
+async function isTrustedAuthor(octokit: Octokit, context: Context, settings: DcoSettings, login: string | undefined): Promise<boolean> {
   // a commit whose author email is linked to no GitHub account has no login to trust
   if (login === undefined || login === '') {
     return false
   }
-  if ((config.trusted_apps ?? []).some(app => normalizeLogin(app) === normalizeLogin(login))) {
+  if (settings.trusted_apps.some(app => normalizeLogin(app) === normalizeLogin(login))) {
     return true
   }
-  if (config.skip_dco_check_for_members === true && await isOrgMember(octokit, context, config.trusted_org, login)) {
+  if (settings.skip_dco_check_for_members && await isOrgMember(octokit, context, settings.trusted_org, login)) {
     return true
   }
-  return config.skip_dco_check_for_collaborators === true && await checkCollaborator(octokit, context, login)
+  return settings.skip_dco_check_for_collaborators && await checkCollaborator(octokit, context, login)
 }
 
 async function isOrgMember(octokit: Octokit, context: Context, org: string | undefined, login: string): Promise<boolean> {
@@ -212,9 +240,7 @@ async function isOrgMember(octokit: Octokit, context: Context, org: string | und
     return true
   }
   catch (e) {
-    if (statusOf(e) !== 404 && statusOf(e) !== 302) {
-      platform().log.warning(`dco: could not check whether ${login} is a member of ${org}: ${e}`)
-    }
+    platform().log.debug(`dco: ${login} is not a member of ${org}: ${e}`)
     return false
   }
 }
@@ -222,13 +248,12 @@ async function isOrgMember(octokit: Octokit, context: Context, org: string | und
 /**
  * contributingUrl is where the status and the comment point for the
  * sign-off policy: `contributing_path` as given when it is a url, else that
- * path (default `CONTRIBUTING.md`) on the repository's default branch.
+ * path on the repository's default branch.
  *
  * @param context - the github context of the current action event
- * @param config - the merged `dco` section
+ * @param path - the resolved `dco.contributing_path`
  */
-export function contributingUrl(context: Context, config: DcoConfig): string {
-  const path = config.contributing_path ?? defaultContributingPath
+export function contributingUrl(context: Context, path: string): string {
   if (/^https?:\/\//i.test(path)) {
     return path
   }
@@ -301,7 +326,7 @@ async function setStatus(octokit: Octokit, context: Context, sha: string, passed
     })
   }
   catch (e) {
-    if (statusOf(e) === 403) {
+    if (isForbidden(e)) {
       throw new Error(`cannot set the ${dcoStatusContext} status: ${permissionHint}`)
     }
     throw new Error(`could not set the ${dcoStatusContext} status of ${sha.slice(0, 7)}: ${e}`)
@@ -366,6 +391,6 @@ async function deleteEach(octokit: Octokit, context: Context, comments: IssueCom
   }
 }
 
-function statusOf(error: unknown): unknown {
-  return typeof error === 'object' && error !== null && 'status' in error ? error.status : undefined
+function isForbidden(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'status' in error && error.status === 403
 }

@@ -41259,7 +41259,7 @@ const defaultTideLabels = ['lgtm'];
 /** the `tide.labels` default of a repository with OWNERS files, where the approve plugin manages `approved` */
 const defaultOwnersTideLabels = ['lgtm', 'approved'];
 // `hold` stays in the deny-list while repositories still carry the pre-do-not-merge/hold label
-const defaultTideMissingLabels = ['do-not-merge/*', 'needs-rebase', 'hold', 'dco-signoff: no'];
+const defaultTideMissingLabels = ['do-not-merge/*', 'needs-rebase', 'hold'];
 // top level keys of the new form other than `labels`
 const reservedKeys = ['require_matching_label', 'tide', 'hold', 'blunderbuss', 'approve', 'lgtm', 'sweep', 'authorization', 'dco'];
 const authorizationPolicies = ['anyone', 'collaborators', 'members', 'trusted'];
@@ -41737,12 +41737,8 @@ function normalizeAuthorization(source, raw) {
         users,
     });
 }
-const dcoKeys = ['skip_dco_check_for_members', 'skip_dco_check_for_collaborators', 'trusted_org', 'trusted_apps', 'contributing_path'];
-// `dco:` with nothing under it (yaml null) turns the check on with every default
+const dcoKeys = ['enabled', 'skip_dco_check_for_members', 'skip_dco_check_for_collaborators', 'trusted_org', 'trusted_apps', 'contributing_path'];
 function normalizeDco(source, raw) {
-    if (raw === null) {
-        return {};
-    }
     if (!isMapping(raw)) {
         throw new Error(`${source}: dco must be a mapping`);
     }
@@ -41750,7 +41746,7 @@ function normalizeDco(source, raw) {
     if (unknown !== undefined) {
         throw new Error(`${source}: dco.${unknown} is not a known key, expected one of ${dcoKeys.join(', ')}`);
     }
-    for (const field of ['skip_dco_check_for_members', 'skip_dco_check_for_collaborators']) {
+    for (const field of ['enabled', 'skip_dco_check_for_members', 'skip_dco_check_for_collaborators']) {
         if (raw[field] !== undefined && typeof raw[field] !== 'boolean') {
             throw new Error(`${source}: dco.${field} must be a boolean`);
         }
@@ -41765,6 +41761,7 @@ function normalizeDco(source, raw) {
         throw new Error(`${source}: dco.trusted_apps must be a list of logins`);
     }
     return stripUndefined({
+        enabled: raw.enabled,
         skip_dco_check_for_members: raw.skip_dco_check_for_members,
         skip_dco_check_for_collaborators: raw.skip_dco_check_for_collaborators,
         trusted_org: raw.trusted_org?.trim(),
@@ -41795,8 +41792,7 @@ function resolveSweepLookback(sweep) {
  * mergeProwConfig layers `over` on top of `base`: label sections replace per
  * key, require_matching_label rules concatenate, tide, hold, blunderbuss,
  * approve, lgtm, sweep, authorization and dco shallow-merge, except that
- * `authorization.users` is the union of both tiers. `dco` stays absent
- * unless a tier configures it.
+ * `authorization.users` is the union of both tiers.
  *
  * @param base - the lower precedence tier
  * @param over - the higher precedence tier
@@ -41812,7 +41808,7 @@ function mergeProwConfig(base, over) {
         lgtm: { ...base.lgtm, ...over.lgtm },
         sweep: { ...base.sweep, ...over.sweep },
         authorization: mergeAuthorization(base.authorization, over.authorization),
-        ...(base.dco === undefined && over.dco === undefined ? {} : { dco: { ...base.dco, ...over.dco } }),
+        dco: { ...base.dco, ...over.dco },
     };
 }
 // a repository adds its own trusted logins to the organization's instead of replacing them
@@ -41834,7 +41830,7 @@ function mergeAuthorization(base = {}, over = {}) {
 /**
  * resolveTide applies the defaults to a parsed tide section: `labels`
  * `['lgtm']`, or `['lgtm', 'approved']` when the repository has OWNERS files;
- * `missing_labels` the do-not-merge family, `needs-rebase`, `hold` and `dco-signoff: no`. A
+ * `missing_labels` the do-not-merge family, `needs-rebase` and `hold`. A
  * configured list replaces the default one, it does not extend it. The merge
  * method is `tide.merge_method`, else the `merge-method` action input, else
  * `merge`. `merge_on_events` defaults to true, `merge_queue` to `auto`.
@@ -43861,6 +43857,23 @@ const marker = '<!-- prow-github-actions/dco -->';
 const triggerActions = new Set(['opened', 'reopened', 'synchronize']);
 const dco_permissionHint = 'grant `statuses: write` to the workflow';
 /**
+ * dcoSettings resolves the `dco` configuration: off by default, nobody
+ * trusted, the policy in `CONTRIBUTING.md`.
+ *
+ * @param config - the merged prow configuration
+ */
+function dcoSettings(config) {
+    const raw = config.dco;
+    return {
+        enabled: raw.enabled ?? false,
+        skip_dco_check_for_members: raw.skip_dco_check_for_members ?? false,
+        skip_dco_check_for_collaborators: raw.skip_dco_check_for_collaborators ?? false,
+        trusted_org: raw.trusted_org,
+        trusted_apps: raw.trusted_apps ?? [],
+        contributing_path: raw.contributing_path ?? defaultContributingPath,
+    };
+}
+/**
  * isSignedOff reports whether a commit message carries a `Signed-off-by:`
  * trailer, compared case-insensitively like Prow does.
  *
@@ -43872,7 +43885,7 @@ function isSignedOff(message) {
 /**
  * dcoOnPullRequest is the `pull_request` / `pull_request_target` handler: on
  * `opened`, `reopened` and `synchronize` it checks the pull request's
- * commits when a `dco` section is configured.
+ * commits when `dco.enabled` is set.
  *
  * @param context - the github context of the current action event
  */
@@ -43911,7 +43924,7 @@ async function checkDcoCommand(context = platform_platform().context()) {
  * sets the `dco` commit status on the head, swaps the `dco-signoff: yes` /
  * `dco-signoff: no` labels and keeps one comment listing the unsigned
  * commits while there are any. Nothing is read beyond the configuration
- * when no `dco` section is configured.
+ * unless `dco.enabled` is set.
  *
  * @param octokit - a hydrated github client
  * @param context - the github context of the current action event
@@ -43920,9 +43933,9 @@ async function checkDcoCommand(context = platform_platform().context()) {
  * @param options.onlyUnchecked - skip a head commit that already carries a `dco` status, as the sweep job does
  */
 async function checkDco(octokit, context, number, options = {}) {
-    const config = (await loadProwConfig(octokit, context)).dco;
-    if (config === undefined) {
-        platform_platform().log.debug('dco: not configured');
+    const settings = dcoSettings(await loadProwConfig(octokit, context));
+    if (!settings.enabled) {
+        platform_platform().log.debug('dco: dco.enabled is false');
         return;
     }
     let pull;
@@ -43948,9 +43961,9 @@ async function checkDco(octokit, context, number, options = {}) {
     catch (e) {
         throw new Error(`could not list the commits of #${number}: ${e}`);
     }
-    const verdict = await evaluateDco(octokit, context, config, commits, pull.commits);
+    const verdict = await evaluateDco(octokit, context, settings, commits, pull.commits);
     const passed = verdict.unsigned.length === 0 && !verdict.truncated;
-    const contributing = contributingUrl(context, config);
+    const contributing = contributingUrl(context, settings.contributing_path);
     await setStatus(octokit, context, sha, passed, verdict, contributing);
     await swapLabels(octokit, context, number, passed);
     if (passed) {
@@ -43968,17 +43981,17 @@ async function checkDco(octokit, context, number, options = {}) {
  *
  * @param octokit - a hydrated github client
  * @param context - the github context of the current action event
- * @param config - the merged `dco` section
+ * @param settings - the resolved `dco` configuration
  * @param commits - the commits GitHub listed
  * @param total - how many commits the pull request has
  */
-async function evaluateDco(octokit, context, config, commits, total = commits.length) {
+async function evaluateDco(octokit, context, settings, commits, total = commits.length) {
     const unsigned = [];
     for (const commit of commits) {
         if ((commit.parents ?? []).length > 1 || isSignedOff(commit.commit.message)) {
             continue;
         }
-        if (await isTrustedAuthor(octokit, context, config, commit.author?.login)) {
+        if (await isTrustedAuthor(octokit, context, settings, commit.author?.login)) {
             platform_platform().log.debug(`dco: ${commit.sha.slice(0, 7)} is by trusted ${commit.author?.login}`);
             continue;
         }
@@ -43986,18 +43999,18 @@ async function evaluateDco(octokit, context, config, commits, total = commits.le
     }
     return { unsigned, truncated: total > commits.length };
 }
-async function isTrustedAuthor(octokit, context, config, login) {
+async function isTrustedAuthor(octokit, context, settings, login) {
     // a commit whose author email is linked to no GitHub account has no login to trust
     if (login === undefined || login === '') {
         return false;
     }
-    if ((config.trusted_apps ?? []).some(app => normalizeLogin(app) === normalizeLogin(login))) {
+    if (settings.trusted_apps.some(app => normalizeLogin(app) === normalizeLogin(login))) {
         return true;
     }
-    if (config.skip_dco_check_for_members === true && await isOrgMember(octokit, context, config.trusted_org, login)) {
+    if (settings.skip_dco_check_for_members && await isOrgMember(octokit, context, settings.trusted_org, login)) {
         return true;
     }
-    return config.skip_dco_check_for_collaborators === true && await checkCollaborator(octokit, context, login);
+    return settings.skip_dco_check_for_collaborators && await checkCollaborator(octokit, context, login);
 }
 async function isOrgMember(octokit, context, org, login) {
     if (org === undefined || org.toLowerCase() === context.repo.owner.toLowerCase()) {
@@ -44008,22 +44021,19 @@ async function isOrgMember(octokit, context, org, login) {
         return true;
     }
     catch (e) {
-        if (dco_statusOf(e) !== 404 && dco_statusOf(e) !== 302) {
-            platform_platform().log.warning(`dco: could not check whether ${login} is a member of ${org}: ${e}`);
-        }
+        platform_platform().log.debug(`dco: ${login} is not a member of ${org}: ${e}`);
         return false;
     }
 }
 /**
  * contributingUrl is where the status and the comment point for the
  * sign-off policy: `contributing_path` as given when it is a url, else that
- * path (default `CONTRIBUTING.md`) on the repository's default branch.
+ * path on the repository's default branch.
  *
  * @param context - the github context of the current action event
- * @param config - the merged `dco` section
+ * @param path - the resolved `dco.contributing_path`
  */
-function contributingUrl(context, config) {
-    const path = config.contributing_path ?? defaultContributingPath;
+function contributingUrl(context, path) {
     if (/^https?:\/\//i.test(path)) {
         return path;
     }
@@ -44085,7 +44095,7 @@ async function setStatus(octokit, context, sha, passed, verdict, contributing) {
         });
     }
     catch (e) {
-        if (dco_statusOf(e) === 403) {
+        if (dco_isForbidden(e)) {
             throw new Error(`cannot set the ${dcoStatusContext} status: ${dco_permissionHint}`);
         }
         throw new Error(`could not set the ${dcoStatusContext} status of ${sha.slice(0, 7)}: ${e}`);
@@ -44142,8 +44152,8 @@ async function deleteEach(octokit, context, comments) {
         }
     }
 }
-function dco_statusOf(error) {
-    return typeof error === 'object' && error !== null && 'status' in error ? error.status : undefined;
+function dco_isForbidden(error) {
+    return typeof error === 'object' && error !== null && 'status' in error && error.status === 403;
 }
 
 ;// CONCATENATED MODULE: ./lib/utils/labelCatalog.js
@@ -44178,7 +44188,7 @@ const needsLabelColor = 'ededed';
  * sections (prefixed `<key>/<value>`, the `/label` allowlist verbatim), the
  * built-in `/lifecycle`, `/stage` and `/status` values where the yaml has no
  * section, the labels the action's own commands apply (`hold.label` and
- * the legacy `hold`, `ok-to-test`), the `dco-signoff` pair when `dco` is configured, and every `require_matching_label` missing label. Names are unique
+ * the legacy `hold`, `ok-to-test`), the `dco-signoff` pair when `dco.enabled` is set, and every `require_matching_label` missing label. Names are unique
  * case-insensitively (first definition wins) and sorted.
  *
  * @param config - the merged prow configuration
@@ -44201,7 +44211,7 @@ function desiredLabels(config) {
     for (const name of ['lgtm', 'approved', ...holdLabels, 'help wanted', 'good first issue', okToTestLabel]) {
         labels.push({ name });
     }
-    if (config.dco !== undefined) {
+    if (dcoSettings(config).enabled) {
         labels.push({ name: dcoYesLabel }, { name: dcoNoLabel });
     }
     for (const rule of config.require_matching_label) {

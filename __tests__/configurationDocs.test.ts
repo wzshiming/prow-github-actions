@@ -6,6 +6,7 @@ import * as yaml from 'js-yaml'
 import { describe, expect, it } from 'vitest'
 import { approveSettings } from '../src/plugins/approve'
 import { blunderbussSettings } from '../src/plugins/blunderbuss'
+import { dcoSettings } from '../src/plugins/dco'
 import { lgtmSettings } from '../src/plugins/lgtmBinding'
 import {
   defaultOwnersTideLabels,
@@ -79,17 +80,17 @@ const resolvedDefaults: Record<string, Record<string, unknown>> = {
   lgtm: { ...lgtmSettings(empty) },
   sweep: { lookback: defaultSweepLookback },
   authorization: { ...resolveAuthorization({}) },
+  dco: { ...dcoSettings(empty) },
 }
 
 describe(`${docPath} prow.yaml example`, () => {
   it('parses as the new form with every section the parser knows', () => {
-    // dco is the one section that stays absent unless configured
-    expect(Object.keys(example).sort()).toEqual([...Object.keys(mergeProwConfig({}, {})), 'dco'].sort())
+    expect(Object.keys(example).sort()).toEqual(Object.keys(mergeProwConfig({}, {})).sort())
     expect(Object.keys(example.labels!)).toEqual(['area', 'kind', 'priority', 'labels'])
     expect(example.require_matching_label).toHaveLength(2)
   })
 
-  it.each(['tide', 'hold', 'approve', 'lgtm', 'sweep', 'authorization'])('spells out the code defaults of %s, as its comment claims', (key) => {
+  it.each(['tide', 'hold', 'approve', 'lgtm', 'sweep', 'authorization', 'dco'])('spells out the code defaults of %s, as its comment claims', (key) => {
     expect(example[key as keyof ProwConfig]).toEqual(resolvedDefaults[key])
   })
 
@@ -107,7 +108,7 @@ describe(`${docPath} prow.yaml example`, () => {
 describe(`${docPath} section tables`, () => {
   it('has one `### key` heading per configuration section and one for the no-config plugin', () => {
     const headings = [...sections.keys()].map(heading => /^`([a-z_.-]+)`$/.exec(heading)?.[1]).filter((key): key is string => key !== undefined)
-    expect(headings.sort()).toEqual([...Object.keys(mergeProwConfig({}, {})), 'dco', 'prow.yaml', 'owners-label'].sort())
+    expect(headings.sort()).toEqual([...Object.keys(mergeProwConfig({}, {})), 'prow.yaml', 'owners-label'].sort())
     expect(section('`owners-label`').join('\n')).toContain('No configuration')
   })
 

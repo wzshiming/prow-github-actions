@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs'
 import * as path from 'node:path'
-import * as yaml from 'js-yaml'
 import { describe, expect, it } from 'vitest'
 
 import { defaultOwnersTideLabels, defaultTideLabels, defaultTideMissingLabels, resolveTide } from '../src/utils/config'
@@ -135,8 +134,7 @@ describe(`${docPath} merge gate table agrees with ${configPath}`, () => {
   })
 
   it('quotes the missing_labels default as resolveTide applies it', () => {
-    // a yaml flow list: `dco-signoff: no` is quoted there, so compare the parsed list
-    expect(codes(byKey.get('missing_labels')!.fallback).map(code => yaml.load(code))).toEqual([defaultTideMissingLabels])
+    expect(codes(byKey.get('missing_labels')!.fallback)).toEqual([`[${defaultTideMissingLabels.join(', ')}]`])
     expect(plain.missing_labels).toEqual(defaultTideMissingLabels)
   })
 

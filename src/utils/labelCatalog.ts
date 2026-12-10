@@ -3,7 +3,7 @@ import type { LabelValue, ProwConfig } from './config'
 import { okToTestLabel } from '../issueComment/trigger'
 import { legacyHoldLabel } from '../labels/hold'
 import { prefixedLabelCommands, sectionFor } from '../labels/prefixed'
-import { dcoNoLabel, dcoYesLabel } from '../plugins/dco'
+import { dcoNoLabel, dcoSettings, dcoYesLabel } from '../plugins/dco'
 import { resolveHoldLabel } from './config'
 
 /**
@@ -34,7 +34,7 @@ const needsLabelColor = 'ededed'
  * sections (prefixed `<key>/<value>`, the `/label` allowlist verbatim), the
  * built-in `/lifecycle`, `/stage` and `/status` values where the yaml has no
  * section, the labels the action's own commands apply (`hold.label` and
- * the legacy `hold`, `ok-to-test`), the `dco-signoff` pair when `dco` is configured, and every `require_matching_label` missing label. Names are unique
+ * the legacy `hold`, `ok-to-test`), the `dco-signoff` pair when `dco.enabled` is set, and every `require_matching_label` missing label. Names are unique
  * case-insensitively (first definition wins) and sorted.
  *
  * @param config - the merged prow configuration
@@ -60,7 +60,7 @@ export function desiredLabels(config: ProwConfig): LabelValue[] {
   for (const name of ['lgtm', 'approved', ...holdLabels, 'help wanted', 'good first issue', okToTestLabel]) {
     labels.push({ name })
   }
-  if (config.dco !== undefined) {
+  if (dcoSettings(config).enabled) {
     labels.push({ name: dcoYesLabel }, { name: dcoNoLabel })
   }
   for (const rule of config.require_matching_label) {

@@ -32,7 +32,7 @@ describe('dist/index.js dco', () => {
 
   function route(commits: { sha: string, message: string, login: string }[], labels: string[]) {
     const file = structuredClone(labelFileContents)
-    file.content = Buffer.from('dco:\n  trusted_apps: [\'dependabot[bot]\']\n').toString('base64')
+    file.content = Buffer.from('dco:\n  enabled: true\n  trusted_apps: [\'dependabot[bot]\']\n').toString('base64')
     gh.route('GET', `${repo}/contents/${encodeURIComponent('.github/prow.yaml')}`, { status: 200, body: file })
     // the pull request as every plugin reads it, in a repository without OWNERS files
     routeOwners({}, ['README.md'], { number: 1, state: 'open', commits: commits.length, head: { sha: head }, labels: labels.map(name => ({ name })) })

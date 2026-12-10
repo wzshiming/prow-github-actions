@@ -93,6 +93,8 @@ export interface LgtmConfig {
 }
 
 export interface DcoConfig {
+  /** run the DCO check; default false */
+  enabled?: boolean
   /** commits whose GitHub author is a member of `trusted_org` need no sign-off; default false */
   skip_dco_check_for_members?: boolean
   /** commits whose GitHub author is a collaborator of the repository need no sign-off; default false */
@@ -152,8 +154,7 @@ export interface ProwConfig {
   lgtm: LgtmConfig
   sweep: SweepConfig
   authorization: AuthorizationConfig
-  /** the DCO check; absent unless a tier configures a `dco` section, which turns it on */
-  dco?: DcoConfig
+  dco: DcoConfig
   /** every file that contributed, lowest precedence first, as `owner/repo:path` or a url */
   sources: string[]
 }
@@ -167,7 +168,7 @@ export const defaultTideLabels = ['lgtm']
 /** the `tide.labels` default of a repository with OWNERS files, where the approve plugin manages `approved` */
 export const defaultOwnersTideLabels = ['lgtm', 'approved']
 // `hold` stays in the deny-list while repositories still carry the pre-do-not-merge/hold label
-export const defaultTideMissingLabels = ['do-not-merge/*', 'needs-rebase', 'hold', 'dco-signoff: no']
+export const defaultTideMissingLabels = ['do-not-merge/*', 'needs-rebase', 'hold']
 
 // top level keys of the new form other than `labels`
 const reservedKeys = ['require_matching_label', 'tide', 'hold', 'blunderbuss', 'approve', 'lgtm', 'sweep', 'authorization', 'dco'] as const
@@ -761,13 +762,9 @@ function normalizeAuthorization(source: string, raw: unknown): AuthorizationConf
   })
 }
 
-const dcoKeys = ['skip_dco_check_for_members', 'skip_dco_check_for_collaborators', 'trusted_org', 'trusted_apps', 'contributing_path'] as const
+const dcoKeys = ['enabled', 'skip_dco_check_for_members', 'skip_dco_check_for_collaborators', 'trusted_org', 'trusted_apps', 'contributing_path'] as const
 
-// `dco:` with nothing under it (yaml null) turns the check on with every default
 function normalizeDco(source: string, raw: unknown): DcoConfig {
-  if (raw === null) {
-    return {}
-  }
   if (!isMapping(raw)) {
     throw new Error(`${source}: dco must be a mapping`)
   }
@@ -777,7 +774,7 @@ function normalizeDco(source: string, raw: unknown): DcoConfig {
     throw new Error(`${source}: dco.${unknown} is not a known key, expected one of ${dcoKeys.join(', ')}`)
   }
 
-  for (const field of ['skip_dco_check_for_members', 'skip_dco_check_for_collaborators'] as const) {
+  for (const field of ['enabled', 'skip_dco_check_for_members', 'skip_dco_check_for_collaborators'] as const) {
     if (raw[field] !== undefined && typeof raw[field] !== 'boolean') {
       throw new Error(`${source}: dco.${field} must be a boolean`)
     }
@@ -795,6 +792,7 @@ function normalizeDco(source: string, raw: unknown): DcoConfig {
   }
 
   return stripUndefined({
+    enabled: raw.enabled as boolean | undefined,
     skip_dco_check_for_members: raw.skip_dco_check_for_members as boolean | undefined,
     skip_dco_check_for_collaborators: raw.skip_dco_check_for_collaborators as boolean | undefined,
     trusted_org: (raw.trusted_org as string | undefined)?.trim(),
@@ -829,8 +827,7 @@ export function resolveSweepLookback(sweep: SweepConfig): number {
  * mergeProwConfig layers `over` on top of `base`: label sections replace per
  * key, require_matching_label rules concatenate, tide, hold, blunderbuss,
  * approve, lgtm, sweep, authorization and dco shallow-merge, except that
- * `authorization.users` is the union of both tiers. `dco` stays absent
- * unless a tier configures it.
+ * `authorization.users` is the union of both tiers.
  *
  * @param base - the lower precedence tier
  * @param over - the higher precedence tier
@@ -846,7 +843,7 @@ export function mergeProwConfig(base: Partial<ProwConfig>, over: Partial<ProwCon
     lgtm: { ...base.lgtm, ...over.lgtm },
     sweep: { ...base.sweep, ...over.sweep },
     authorization: mergeAuthorization(base.authorization, over.authorization),
-    ...(base.dco === undefined && over.dco === undefined ? {} : { dco: { ...base.dco, ...over.dco } }),
+    dco: { ...base.dco, ...over.dco },
   }
 }
 
@@ -877,7 +874,7 @@ export interface ResolveTideOptions {
 /**
  * resolveTide applies the defaults to a parsed tide section: `labels`
  * `['lgtm']`, or `['lgtm', 'approved']` when the repository has OWNERS files;
- * `missing_labels` the do-not-merge family, `needs-rebase`, `hold` and `dco-signoff: no`. A
+ * `missing_labels` the do-not-merge family, `needs-rebase` and `hold`. A
  * configured list replaces the default one, it does not extend it. The merge
  * method is `tide.merge_method`, else the `merge-method` action input, else
  * `merge`. `merge_on_events` defaults to true, `merge_queue` to `auto`.

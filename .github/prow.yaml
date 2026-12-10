@@ -43,7 +43,3 @@ require_matching_label:
 # the lgtm merger's gate; labels and missing_labels take the defaults
 tide:
   merge_method: squash
-
-# every commit needs a Signed-off-by line (docs/contributing.md); dco-signoff: no blocks the default merge gate
-dco:
-  contributing_path: docs/contributing.md

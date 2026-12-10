@@ -317,14 +317,14 @@ read from the `tide` section of the [configuration](./configuration.md#tide):
 ```yaml
 tide:
   labels: [lgtm] # every entry must be present
-  missing_labels: [do-not-merge/*, needs-rebase, hold, 'dco-signoff: no'] # no entry may be present
+  missing_labels: [do-not-merge/*, needs-rebase, hold] # no entry may be present
   merge_method: squash
 ```
 
 Key | Default | Rule
 --- | --- | ---
 `labels` | `[lgtm]`; `[lgtm, approved]` on a repository with [OWNERS files](./commands.md#owners) | every pattern must match at least one label on the PR
-`missing_labels` | `[do-not-merge/*, needs-rebase, hold, 'dco-signoff: no']` | no pattern may match any label on the PR
+`missing_labels` | `[do-not-merge/*, needs-rebase, hold]` | no pattern may match any label on the PR
 `merge_method` | see below | `merge`, `squash` or `rebase`
 `merge_on_events` | `true` | `false` leaves merging to the cron; see [above](#merge_on_events)
 `merge_queue` | `auto` | `off` never enqueues; see [merge queues](#merge-queues)
