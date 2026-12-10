@@ -41864,23 +41864,6 @@ function resolveHoldLabel(hold) {
     return hold.label ?? defaultHoldLabel;
 }
 /**
- * resolveDco applies the defaults to a merged dco section: off, nobody
- * trusted, the sign-off policy in `CONTRIBUTING.md`. An unset `trusted_org`
- * stands for the repository owner.
- *
- * @param dco - the merged dco section
- */
-function resolveDco(dco) {
-    return {
-        enabled: dco.enabled ?? false,
-        skip_dco_check_for_members: dco.skip_dco_check_for_members ?? false,
-        skip_dco_check_for_collaborators: dco.skip_dco_check_for_collaborators ?? false,
-        trusted_org: dco.trusted_org,
-        trusted_apps: dco.trusted_apps ?? [],
-        contributing_path: dco.contributing_path ?? defaultDcoContributingPath,
-    };
-}
-/**
  * resolveAuthorization applies the defaults to a merged authorization
  * section, see defaultAuthorization, and lower-cases `users` so callers
  * compare logins case-insensitively.
@@ -43937,8 +43920,8 @@ async function checkDco(context = platform_platform().context()) {
  * @param target - the pull request
  */
 async function syncDco(octokit, context, target) {
-    const settings = resolveDco((await loadProwConfig(octokit, context)).dco);
-    if (!settings.enabled) {
+    const config = await loadProwConfig(octokit, context);
+    if (config.dco.enabled !== true) {
         platform_platform().log.debug('dco: dco.enabled is false');
         return;
     }
@@ -43949,9 +43932,9 @@ async function syncDco(octokit, context, target) {
     catch (e) {
         throw new Error(`could not list the commits of #${target.issueNumber}: ${e}`);
     }
-    const verdict = await dcoVerdict(octokit, context, commits, settings);
+    const verdict = await dcoVerdict(octokit, context, commits, config.dco);
     const passed = verdict.unsigned.length === 0 && !verdict.truncated;
-    const policy = contributingUrl(context, settings.contributing_path);
+    const policy = contributingUrl(context, config.dco.contributing_path ?? defaultDcoContributingPath);
     await setStatus(octokit, context, target.headSha, verdict, policy);
     await syncLabels(octokit, context, target, passed);
     if (passed) {
@@ -43969,15 +43952,15 @@ async function syncDco(octokit, context, target) {
  * @param octokit - a hydrated github client
  * @param context - the github context of the current action event
  * @param commits - the commits GitHub listed
- * @param settings - the resolved dco section
+ * @param dco - the merged dco section
  */
-async function dcoVerdict(octokit, context, commits, settings) {
+async function dcoVerdict(octokit, context, commits, dco) {
     const unsigned = [];
     for (const commit of commits) {
         if ((commit.parents ?? []).length > 1 || isSignedOff(commit.commit.message)) {
             continue;
         }
-        if (await isTrusted(octokit, context, commit.author?.login, settings)) {
+        if (await isTrusted(octokit, context, commit.author?.login, dco)) {
             platform_platform().log.debug(`dco: ${commit.sha.slice(0, 7)} is by trusted ${commit.author?.login}`);
             continue;
         }
@@ -43986,17 +43969,17 @@ async function dcoVerdict(octokit, context, commits, settings) {
     return { unsigned, truncated: commits.length >= maxListedCommits };
 }
 // a commit whose author email is linked to no GitHub account has no login to trust
-async function isTrusted(octokit, context, login, settings) {
+async function isTrusted(octokit, context, login, dco) {
     if (login === undefined || login === '') {
         return false;
     }
-    if (settings.trusted_apps.some(app => normalizeLogin(app) === normalizeLogin(login))) {
+    if ((dco.trusted_apps ?? []).some(app => normalizeLogin(app) === normalizeLogin(login))) {
         return true;
     }
-    if (settings.skip_dco_check_for_members && await isMember(octokit, context, settings.trusted_org, login)) {
+    if (dco.skip_dco_check_for_members === true && await isMember(octokit, context, dco.trusted_org, login)) {
         return true;
     }
-    return settings.skip_dco_check_for_collaborators && await checkCollaborator(octokit, context, login);
+    return dco.skip_dco_check_for_collaborators === true && await checkCollaborator(octokit, context, login);
 }
 async function isMember(octokit, context, org, login) {
     if (org === undefined || org.toLowerCase() === context.repo.owner.toLowerCase()) {
@@ -44016,7 +43999,7 @@ async function isMember(octokit, context, org, login) {
  * url, else that file on the repository's default branch.
  *
  * @param context - the github context of the current action event
- * @param path - the resolved `dco.contributing_path`
+ * @param path - `dco.contributing_path`, default `CONTRIBUTING.md`
  */
 function contributingUrl(context, path) {
     if (/^https?:\/\//i.test(path)) {
@@ -44183,7 +44166,7 @@ function desiredLabels(config) {
     for (const name of ['lgtm', 'approved', ...holdLabels, 'help wanted', 'good first issue', okToTestLabel]) {
         labels.push({ name });
     }
-    if (resolveDco(config.dco).enabled) {
+    if (config.dco.enabled === true) {
         labels.push({ name: dcoYesLabel }, { name: dcoNoLabel });
     }
     for (const rule of config.require_matching_label) {

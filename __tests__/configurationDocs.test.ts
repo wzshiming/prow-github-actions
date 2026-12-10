@@ -8,6 +8,7 @@ import { approveSettings } from '../src/plugins/approve'
 import { blunderbussSettings } from '../src/plugins/blunderbuss'
 import { lgtmSettings } from '../src/plugins/lgtmBinding'
 import {
+  defaultDcoContributingPath,
   defaultOwnersTideLabels,
   defaultSweepLookback,
   mergeProwConfig,
@@ -16,7 +17,6 @@ import {
   parseProwConfig,
   repoConfigPaths,
   resolveAuthorization,
-  resolveDco,
   resolveHoldLabel,
   resolveSweepLookback,
   resolveTide,
@@ -80,7 +80,7 @@ const resolvedDefaults: Record<string, Record<string, unknown>> = {
   lgtm: { ...lgtmSettings(empty) },
   sweep: { lookback: defaultSweepLookback },
   authorization: { ...resolveAuthorization({}) },
-  dco: { ...resolveDco({}) },
+  dco: { enabled: false, skip_dco_check_for_members: false, skip_dco_check_for_collaborators: false, trusted_org: undefined, trusted_apps: [], contributing_path: defaultDcoContributingPath },
 }
 
 describe(`${docPath} prow.yaml example`, () => {

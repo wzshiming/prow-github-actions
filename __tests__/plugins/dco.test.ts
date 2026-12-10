@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { isProtectedLabel } from '../../src/labels/prefixed'
 import { checkDco, contributingUrl, dco, dcoVerdict, failureComment, isSignedOff, syncDco } from '../../src/plugins/dco'
-import { mergeProwConfig, parseProwConfig, resolveDco } from '../../src/utils/config'
+import { mergeProwConfig, parseProwConfig } from '../../src/utils/config'
 import { desiredLabels } from '../../src/utils/labelCatalog'
 import { newOctokit } from '../../src/utils/octokit'
 import issueCommentEvent from '../fixtures/issues/issueCommentEvent.json'
@@ -44,7 +44,7 @@ function commit(sha: string, message: string, login?: string, parents = 1): Pull
 const signed = commit('aaaaaaa1', 'feat: one\n\nSigned-off-by: Alice <alice@example.com>', 'alice')
 const unsigned = commit('bbbbbbb2', 'fix: two', 'bob')
 
-const settings = (dco: DcoConfig = {}) => resolveDco({ enabled: true, ...dco })
+const settings = (dco: DcoConfig = {}): DcoConfig => ({ enabled: true, ...dco })
 const octokit = () => newOctokit('some-token')
 const context = () => new utils.MockContext(pullReqOpenedEvent)
 const target = (labels: string[] = []) => ({ issueNumber: 1, headSha, labels })
@@ -90,8 +90,8 @@ describe('isSignedOff', () => {
 })
 
 describe('the dco section', () => {
-  it('is off by default and shallow-merges across tiers', () => {
-    expect(resolveDco({})).toEqual({ enabled: false, skip_dco_check_for_members: false, skip_dco_check_for_collaborators: false, trusted_org: undefined, trusted_apps: [], contributing_path: 'CONTRIBUTING.md' })
+  it('is empty by default and shallow-merges across tiers', () => {
+    expect(mergeProwConfig({}, {}).dco).toEqual({})
     expect(mergeProwConfig({ dco: { enabled: true, trusted_org: 'org' } }, { dco: { contributing_path: 'DCO.md' } }).dco).toEqual({ enabled: true, trusted_org: 'org', contributing_path: 'DCO.md' })
   })
 

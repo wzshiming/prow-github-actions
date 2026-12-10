@@ -107,16 +107,6 @@ export interface DcoConfig {
   contributing_path?: string
 }
 
-/** DcoConfig with every default applied, see resolveDco */
-export interface ResolvedDco {
-  enabled: boolean
-  skip_dco_check_for_members: boolean
-  skip_dco_check_for_collaborators: boolean
-  trusted_org?: string
-  trusted_apps: string[]
-  contributing_path: string
-}
-
 export interface SweepConfig {
   /** how far back `updated_at` may be for a pull request to be evaluated by the `sweep` job, ex: `1h`; default 1h, capped at 24h */
   lookback?: string
@@ -914,24 +904,6 @@ function toMergeMethod(input: string): MergeMethod {
  */
 export function resolveHoldLabel(hold: HoldConfig): string {
   return hold.label ?? defaultHoldLabel
-}
-
-/**
- * resolveDco applies the defaults to a merged dco section: off, nobody
- * trusted, the sign-off policy in `CONTRIBUTING.md`. An unset `trusted_org`
- * stands for the repository owner.
- *
- * @param dco - the merged dco section
- */
-export function resolveDco(dco: DcoConfig): ResolvedDco {
-  return {
-    enabled: dco.enabled ?? false,
-    skip_dco_check_for_members: dco.skip_dco_check_for_members ?? false,
-    skip_dco_check_for_collaborators: dco.skip_dco_check_for_collaborators ?? false,
-    trusted_org: dco.trusted_org,
-    trusted_apps: dco.trusted_apps ?? [],
-    contributing_path: dco.contributing_path ?? defaultDcoContributingPath,
-  }
 }
 
 /**

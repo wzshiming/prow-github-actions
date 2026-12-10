@@ -1,11 +1,11 @@
 import type { Octokit } from '@octokit/rest'
-import type { ResolvedDco } from '../utils/config'
+import type { DcoConfig } from '../utils/config'
 import type { Context } from '../utils/context'
 
 import { platform } from '../platform'
 import { checkCollaborator, checkOrgMember } from '../utils/auth'
 import { createComment, isBotUser, normalizeLogin } from '../utils/comments'
-import { loadProwConfig, resolveDco } from '../utils/config'
+import { defaultDcoContributingPath, loadProwConfig } from '../utils/config'
 import { labelIssue, removeLabels } from '../utils/labeling'
 import { newOctokitFromInputs } from '../utils/octokit'
 
@@ -122,8 +122,8 @@ export async function checkDco(context: Context = platform().context()): Promise
  * @param target - the pull request
  */
 export async function syncDco(octokit: Octokit, context: Context, target: DcoSubject): Promise<void> {
-  const settings = resolveDco((await loadProwConfig(octokit, context)).dco)
-  if (!settings.enabled) {
+  const config = await loadProwConfig(octokit, context)
+  if (config.dco.enabled !== true) {
     platform().log.debug('dco: dco.enabled is false')
     return
   }
@@ -136,9 +136,9 @@ export async function syncDco(octokit: Octokit, context: Context, target: DcoSub
     throw new Error(`could not list the commits of #${target.issueNumber}: ${e}`)
   }
 
-  const verdict = await dcoVerdict(octokit, context, commits, settings)
+  const verdict = await dcoVerdict(octokit, context, commits, config.dco)
   const passed = verdict.unsigned.length === 0 && !verdict.truncated
-  const policy = contributingUrl(context, settings.contributing_path)
+  const policy = contributingUrl(context, config.dco.contributing_path ?? defaultDcoContributingPath)
 
   await setStatus(octokit, context, target.headSha, verdict, policy)
   await syncLabels(octokit, context, target, passed)
@@ -158,15 +158,15 @@ export async function syncDco(octokit: Octokit, context: Context, target: DcoSub
  * @param octokit - a hydrated github client
  * @param context - the github context of the current action event
  * @param commits - the commits GitHub listed
- * @param settings - the resolved dco section
+ * @param dco - the merged dco section
  */
-export async function dcoVerdict(octokit: Octokit, context: Context, commits: PullCommit[], settings: ResolvedDco): Promise<DcoVerdict> {
+export async function dcoVerdict(octokit: Octokit, context: Context, commits: PullCommit[], dco: DcoConfig): Promise<DcoVerdict> {
   const unsigned: PullCommit[] = []
   for (const commit of commits) {
     if ((commit.parents ?? []).length > 1 || isSignedOff(commit.commit.message)) {
       continue
     }
-    if (await isTrusted(octokit, context, commit.author?.login, settings)) {
+    if (await isTrusted(octokit, context, commit.author?.login, dco)) {
       platform().log.debug(`dco: ${commit.sha.slice(0, 7)} is by trusted ${commit.author?.login}`)
       continue
     }
@@ -176,17 +176,17 @@ export async function dcoVerdict(octokit: Octokit, context: Context, commits: Pu
 }
 
 // a commit whose author email is linked to no GitHub account has no login to trust
-async function isTrusted(octokit: Octokit, context: Context, login: string | undefined, settings: ResolvedDco): Promise<boolean> {
+async function isTrusted(octokit: Octokit, context: Context, login: string | undefined, dco: DcoConfig): Promise<boolean> {
   if (login === undefined || login === '') {
     return false
   }
-  if (settings.trusted_apps.some(app => normalizeLogin(app) === normalizeLogin(login))) {
+  if ((dco.trusted_apps ?? []).some(app => normalizeLogin(app) === normalizeLogin(login))) {
     return true
   }
-  if (settings.skip_dco_check_for_members && await isMember(octokit, context, settings.trusted_org, login)) {
+  if (dco.skip_dco_check_for_members === true && await isMember(octokit, context, dco.trusted_org, login)) {
     return true
   }
-  return settings.skip_dco_check_for_collaborators && await checkCollaborator(octokit, context, login)
+  return dco.skip_dco_check_for_collaborators === true && await checkCollaborator(octokit, context, login)
 }
 
 async function isMember(octokit: Octokit, context: Context, org: string | undefined, login: string): Promise<boolean> {
@@ -208,7 +208,7 @@ async function isMember(octokit: Octokit, context: Context, org: string | undefi
  * url, else that file on the repository's default branch.
  *
  * @param context - the github context of the current action event
- * @param path - the resolved `dco.contributing_path`
+ * @param path - `dco.contributing_path`, default `CONTRIBUTING.md`
  */
 export function contributingUrl(context: Context, path: string): string {
   if (/^https?:\/\//i.test(path)) {
