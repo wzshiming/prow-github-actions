@@ -130,7 +130,7 @@ authorization:
   review: members
   users: []
 
-# the DCO check on pull request commits; these are the defaults
+# check that every commit is signed off; these are the defaults
 dco:
   enabled: false
   skip_dco_check_for_members: false
@@ -175,6 +175,7 @@ Source | Labels | Color, description
 every `labels.<key>` section | `<key>/<value>`; the `/label` allowlist `labels.labels` verbatim | from the value's `color` and `description`
 built-in `/lifecycle`, `/stage`, `/status` values | `lifecycle/frozen`, `lifecycle/stale`, `lifecycle/rotten`, `stage/alpha`, `stage/beta`, `stage/stable`, `status/approved-for-milestone`, `status/in-progress`, `status/in-review` | only when the configuration has no section of that key
 the action's own commands | `lgtm`, `approved`, `hold.label` (`do-not-merge/hold`) and the legacy `hold`, `help wanted`, `good first issue` | built-in
+the [`dco`](#dco) plugin, while `enabled` | `dco-signoff: yes`, `dco-signoff: no` | built-in
 `require_matching_label` | every `missing_label` | `ededed` for `needs-*`
 
 Precedence per label: the configuration's `color`/`description`, then the built-in
@@ -186,7 +187,8 @@ Label | Color
 --- | ---
 `lgtm` | `15dd18`
 `approved` | `0ffa16`
-`hold`, `do-not-merge/hold` | `e11d21`
+`hold`, `do-not-merge/hold`, `dco-signoff: no` | `e11d21`
+`dco-signoff: yes` | `bfe5bf`
 `help wanted` | `006b75`
 `good first issue` | `7057ff`
 `lifecycle/frozen` | `d3e2f0`
@@ -464,29 +466,34 @@ run.
 
 ### `dco`
 
-The DCO check, modelled on Prow's `dco` plugin: every commit of a pull request needs a
-`Signed-off-by:` line in its message, matched case-insensitively like Prow does. Merge commits are
-not checked. Off unless `enabled` is `true`.
+Modelled on Prow's [`dco`](https://github.com/kubernetes-sigs/prow/tree/main/pkg/plugins/dco)
+plugin: check that every commit of a pull request has a `Signed-off-by:` line in its message
+(matched case-insensitively, as in Prow; merge commits are not checked). Off unless `enabled`.
 
 Field | Default | Meaning
 --- | --- | ---
-`enabled` | `false` | run the check on `pull_request` `opened`, `reopened`, `synchronize`, on [`/check-dco`](./commands.md) and in the [`sweep` job](./cron-jobs.md#sweep)
-`skip_dco_check_for_members` | `false` | a commit whose GitHub author is a member of `trusted_org` needs no sign-off
-`skip_dco_check_for_collaborators` | `false` | a commit whose GitHub author is a collaborator of the repository needs no sign-off
+`enabled` | `false` | run the check
+`skip_dco_check_for_members` | `false` | a commit authored by a member of `trusted_org` needs no sign-off
+`skip_dco_check_for_collaborators` | `false` | a commit authored by a collaborator of the repository needs no sign-off
 `trusted_org` | unset | the organization `skip_dco_check_for_members` checks; unset: the repository owner
 `trusted_apps` | `[]` | logins, ex: `dependabot[bot]`, whose commits need no sign-off; compared case-insensitively, with or without `[bot]`
-`contributing_path` | `CONTRIBUTING.md` | where the status and the comment link for the sign-off policy: a path on the default branch, or an `https://` url
+`contributing_path` | `CONTRIBUTING.md` | the sign-off policy the status and the comment link: a path on the default branch, or an `https://` url
 
-Each check sets the `dco` commit status on the head commit (`success` or `failure`), adds
-`dco-signoff: yes` or `dco-signoff: no` and removes the other, and on failure keeps one comment
-listing the unsigned commits and how to sign them off; a pass deletes it. The comment ends with
-`<!-- prow-github-actions/dco -->`. GitHub lists at most 250 commits of a pull request, so a longer
-one fails instead of passing unchecked. The sweep only checks a head commit without a `dco`
-status, which covers fork pull requests under `pull_request`. Needs `statuses: write`.
+The check runs on `opened`, `reopened` and `synchronize`, and on
+[`/check-dco`](./commands.md). It sets the `dco` commit status on the head (`success` or
+`failure`), keeps `dco-signoff: yes` or `dco-signoff: no` on the pull request, and on failure
+keeps one comment listing the unsigned commits and how to sign them off; a pass deletes it. It
+runs first among the handlers, so the [`require_matching_label`](#require_matching_label) rules
+and [tide](#tide) see its label in the same run, and it writes no label that is already right.
+GitHub lists at most 250 commits of a pull request, so one with 250 or more fails rather than
+passing unchecked. A fork pull request under `pull_request` gets a read-only token; the
+[`sweep` job](./cron-jobs.md#sweep) applies the same check to it. Needs `statuses: write`.
 
-Both labels are in the [label catalogue](#the-label-catalogue) while `enabled` is `true`, and
-`/label` refuses them. To keep an unsigned pull request from merging, add `dco-signoff: no` to
-[`tide.missing_labels`](#tide), or make `dco` a required status check.
+To keep an unsigned pull request from merging, add `dco-signoff: no` to
+[`tide.missing_labels`](#tide), or require the `dco` status in branch protection. Both labels
+are in the [label catalogue](#the-label-catalogue) while `enabled` is set and are refused by
+`/label` and `/remove-label`. A non-boolean `enabled` or `skip_*`, an empty `trusted_org` or
+`contributing_path`, or an invalid login in `trusted_apps` fails the run.
 
 ### `owners-label`
 
@@ -520,8 +527,8 @@ Both forms share one parser. The top level `labels` key decides which form a doc
 `labels` is | Form | The `/label` allowlist is
 --- | --- | ---
 a **list** | legacy: every top level key is a label section | the top level `labels` list
-a **mapping** | new: `require_matching_label`, `tide`, `hold`, `blunderbuss`, `approve`, `lgtm`, `sweep`, `authorization` may sit alongside | `labels.labels`
-absent, and `require_matching_label`, `tide`, `hold`, `blunderbuss`, `approve`, `lgtm`, `sweep` or `authorization` is present | new | `labels.labels`
+a **mapping** | new: `require_matching_label`, `tide`, `hold`, `blunderbuss`, `approve`, `lgtm`, `sweep`, `authorization`, `dco` may sit alongside | `labels.labels`
+absent, and `require_matching_label`, `tide`, `hold`, `blunderbuss`, `approve`, `lgtm`, `sweep`, `authorization` or `dco` is present | new | `labels.labels`
 absent otherwise | legacy | none
 
 ```yaml
@@ -552,7 +559,7 @@ Key | Rule
 --- | ---
 `labels` | per section: a repository section replaces the organization section of the same name; other organization sections survive
 `require_matching_label` | lists concatenate, organization rules first
-`tide`, `hold`, `blunderbuss`, `approve`, `lgtm`, `sweep`, `authorization` | shallow merge; a repository field wins
+`tide`, `hold`, `blunderbuss`, `approve`, `lgtm`, `sweep`, `authorization`, `dco` | shallow merge; a repository field wins
 `authorization.users` | lists union, organization logins first, duplicates dropped case-insensitively
 
 ```yaml

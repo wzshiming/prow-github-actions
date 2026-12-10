@@ -3,8 +3,8 @@ import type { LabelValue, ProwConfig } from './config'
 import { okToTestLabel } from '../issueComment/trigger'
 import { legacyHoldLabel } from '../labels/hold'
 import { prefixedLabelCommands, sectionFor } from '../labels/prefixed'
-import { dcoNoLabel, dcoSettings, dcoYesLabel } from '../plugins/dco'
-import { resolveHoldLabel } from './config'
+import { dcoNoLabel, dcoYesLabel } from '../plugins/dco'
+import { resolveDco, resolveHoldLabel } from './config'
 
 /**
  * Colors and descriptions of the labels the action manages itself. They
@@ -60,7 +60,7 @@ export function desiredLabels(config: ProwConfig): LabelValue[] {
   for (const name of ['lgtm', 'approved', ...holdLabels, 'help wanted', 'good first issue', okToTestLabel]) {
     labels.push({ name })
   }
-  if (dcoSettings(config).enabled) {
+  if (resolveDco(config.dco).enabled) {
     labels.push({ name: dcoYesLabel }, { name: dcoNoLabel })
   }
   for (const rule of config.require_matching_label) {

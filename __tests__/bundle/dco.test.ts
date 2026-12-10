@@ -38,7 +38,6 @@ describe('dist/index.js dco', () => {
     routeOwners({}, ['README.md'], { number: 1, state: 'open', commits: commits.length, head: { sha: head }, labels: labels.map(name => ({ name })) })
     gh.route('GET', `${repo}/pulls/1/commits`, { status: 200, body: commits.map(c => ({ sha: c.sha, commit: { message: c.message }, author: { login: c.login }, parents: [{ sha: 'p' }] })) })
     gh.route('POST', `${repo}/statuses/${head}`, { status: 201, body: {} })
-    gh.route('GET', `${repo}/issues/1`, { status: 200, body: { labels: labels.map(name => ({ name })) } })
     gh.route('GET', `${repo}/labels`, repoLabels('dco-signoff: yes', 'dco-signoff: no'))
     gh.route('POST', `${repo}/issues/1/labels`, { status: 200, body: [] })
     gh.route('DELETE', new RegExp(`^${repo}/issues/1/labels/`), { status: 200, body: [] })
@@ -56,7 +55,7 @@ describe('dist/index.js dco', () => {
     gh.allowUnmatched('GET', /./)
     gh.mergeQueue({ pullRequestId: 'PR_none', headOid: head, enabled: false })
 
-    const result = await runBundle({ eventName: 'issue_comment', payload: prComment('/check-dco'), inputs: { ...token, 'prow-commands': '/check-dco' }, apiUrl: gh.url })
+    const result = await runBundle({ eventName: 'issue_comment', payload: { ...prComment('/check-dco'), issue: { ...prComment('/check-dco').issue, labels: [{ name: 'dco-signoff: yes' }] } }, inputs: { ...token, 'prow-commands': '/check-dco' }, apiUrl: gh.url })
 
     expect(result.status, result.stdout).toBe(0)
     expect(result.errors).toEqual([])
@@ -66,7 +65,7 @@ describe('dist/index.js dco', () => {
     const comment = gh.requestsMatching('POST', /\/issues\/1\/comments$/)[0].body as { body: string }
     expect(comment.body).toContain('- bbbbbbb two')
     expect(comment.body).not.toContain('ccccccc')
-    expect(result.stdout).toContain('dco: #1 at headsha failed (1 unsigned commit)')
+    expect(result.stdout).toContain('dco: adding dco-signoff: no to #1')
   })
 
   it('pull_request synchronize passes a fully signed-off pull request', async () => {

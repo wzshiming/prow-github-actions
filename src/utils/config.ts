@@ -93,18 +93,28 @@ export interface LgtmConfig {
 }
 
 export interface DcoConfig {
-  /** run the DCO check; default false */
+  /** check that every commit of a pull request is signed off; default false */
   enabled?: boolean
-  /** commits whose GitHub author is a member of `trusted_org` need no sign-off; default false */
+  /** a commit authored by a member of `trusted_org` needs no sign-off; default false */
   skip_dco_check_for_members?: boolean
-  /** commits whose GitHub author is a collaborator of the repository need no sign-off; default false */
+  /** a commit authored by a collaborator of the repository needs no sign-off; default false */
   skip_dco_check_for_collaborators?: boolean
   /** the organization `skip_dco_check_for_members` checks; default the repository owner */
   trusted_org?: string
-  /** GitHub App logins, ex: `dependabot[bot]`, whose commits need no sign-off */
+  /** logins, ex: `dependabot[bot]`, whose commits need no sign-off */
   trusted_apps?: string[]
-  /** where the failure comment points for the sign-off policy: a path in the repository or an https:// url; default `CONTRIBUTING.md` */
+  /** the sign-off policy the status and the comment link: a path in the repository or an https:// url; default `CONTRIBUTING.md` */
   contributing_path?: string
+}
+
+/** DcoConfig with every default applied, see resolveDco */
+export interface ResolvedDco {
+  enabled: boolean
+  skip_dco_check_for_members: boolean
+  skip_dco_check_for_collaborators: boolean
+  trusted_org?: string
+  trusted_apps: string[]
+  contributing_path: string
 }
 
 export interface SweepConfig {
@@ -164,6 +174,7 @@ const mergeQueueModes = ['auto', 'off'] as const
 const colorPattern = /^[0-9a-f]{6}$/i
 
 export const defaultHoldLabel = 'do-not-merge/hold'
+export const defaultDcoContributingPath = 'CONTRIBUTING.md'
 export const defaultTideLabels = ['lgtm']
 /** the `tide.labels` default of a repository with OWNERS files, where the approve plugin manages `approved` */
 export const defaultOwnersTideLabels = ['lgtm', 'approved']
@@ -762,16 +773,9 @@ function normalizeAuthorization(source: string, raw: unknown): AuthorizationConf
   })
 }
 
-const dcoKeys = ['enabled', 'skip_dco_check_for_members', 'skip_dco_check_for_collaborators', 'trusted_org', 'trusted_apps', 'contributing_path'] as const
-
 function normalizeDco(source: string, raw: unknown): DcoConfig {
   if (!isMapping(raw)) {
     throw new Error(`${source}: dco must be a mapping`)
-  }
-
-  const unknown = Object.keys(raw).find(key => !(dcoKeys as readonly string[]).includes(key))
-  if (unknown !== undefined) {
-    throw new Error(`${source}: dco.${unknown} is not a known key, expected one of ${dcoKeys.join(', ')}`)
   }
 
   for (const field of ['enabled', 'skip_dco_check_for_members', 'skip_dco_check_for_collaborators'] as const) {
@@ -779,13 +783,11 @@ function normalizeDco(source: string, raw: unknown): DcoConfig {
       throw new Error(`${source}: dco.${field} must be a boolean`)
     }
   }
-
   for (const field of ['trusted_org', 'contributing_path'] as const) {
-    if (raw[field] !== undefined && (typeof raw[field] !== 'string' || raw[field].trim() === '')) {
+    if (raw[field] !== undefined && (typeof raw[field] !== 'string' || raw[field] === '')) {
       throw new Error(`${source}: dco.${field} must be a non-empty string`)
     }
   }
-
   const trustedApps = raw.trusted_apps === undefined ? undefined : normalizeLogins(raw.trusted_apps)
   if (trustedApps === null) {
     throw new Error(`${source}: dco.trusted_apps must be a list of logins`)
@@ -795,9 +797,9 @@ function normalizeDco(source: string, raw: unknown): DcoConfig {
     enabled: raw.enabled as boolean | undefined,
     skip_dco_check_for_members: raw.skip_dco_check_for_members as boolean | undefined,
     skip_dco_check_for_collaborators: raw.skip_dco_check_for_collaborators as boolean | undefined,
-    trusted_org: (raw.trusted_org as string | undefined)?.trim(),
+    trusted_org: raw.trusted_org as string | undefined,
     trusted_apps: trustedApps,
-    contributing_path: (raw.contributing_path as string | undefined)?.trim(),
+    contributing_path: raw.contributing_path as string | undefined,
   })
 }
 
@@ -912,6 +914,24 @@ function toMergeMethod(input: string): MergeMethod {
  */
 export function resolveHoldLabel(hold: HoldConfig): string {
   return hold.label ?? defaultHoldLabel
+}
+
+/**
+ * resolveDco applies the defaults to a merged dco section: off, nobody
+ * trusted, the sign-off policy in `CONTRIBUTING.md`. An unset `trusted_org`
+ * stands for the repository owner.
+ *
+ * @param dco - the merged dco section
+ */
+export function resolveDco(dco: DcoConfig): ResolvedDco {
+  return {
+    enabled: dco.enabled ?? false,
+    skip_dco_check_for_members: dco.skip_dco_check_for_members ?? false,
+    skip_dco_check_for_collaborators: dco.skip_dco_check_for_collaborators ?? false,
+    trusted_org: dco.trusted_org,
+    trusted_apps: dco.trusted_apps ?? [],
+    contributing_path: dco.contributing_path ?? defaultDcoContributingPath,
+  }
 }
 
 /**

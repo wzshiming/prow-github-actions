@@ -6,7 +6,6 @@ import * as yaml from 'js-yaml'
 import { describe, expect, it } from 'vitest'
 import { approveSettings } from '../src/plugins/approve'
 import { blunderbussSettings } from '../src/plugins/blunderbuss'
-import { dcoSettings } from '../src/plugins/dco'
 import { lgtmSettings } from '../src/plugins/lgtmBinding'
 import {
   defaultOwnersTideLabels,
@@ -17,6 +16,7 @@ import {
   parseProwConfig,
   repoConfigPaths,
   resolveAuthorization,
+  resolveDco,
   resolveHoldLabel,
   resolveSweepLookback,
   resolveTide,
@@ -80,7 +80,7 @@ const resolvedDefaults: Record<string, Record<string, unknown>> = {
   lgtm: { ...lgtmSettings(empty) },
   sweep: { lookback: defaultSweepLookback },
   authorization: { ...resolveAuthorization({}) },
-  dco: { ...dcoSettings(empty) },
+  dco: { ...resolveDco({}) },
 }
 
 describe(`${docPath} prow.yaml example`, () => {

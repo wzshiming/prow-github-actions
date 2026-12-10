@@ -9,7 +9,7 @@ import { addPrefixedLabels, dynamicPrefixedCommand, labelCommandName, prefixedLa
 import { remove } from '../labels/remove'
 import { platform } from '../platform'
 import { autoCc } from '../plugins/blunderbuss'
-import { checkDcoCommand } from '../plugins/dco'
+import { checkDco } from '../plugins/dco'
 import { checkRequiredLabels } from '../plugins/requireMatchingLabel'
 import { tideOnComment } from '../plugins/tide'
 import { hasCommand } from '../utils/command'
@@ -45,7 +45,7 @@ const handlers: Record<string, (context: Context) => Promise<void>> = {
   '/meow': context => meow(context),
   '/label-sync': context => labelSyncCommand(context),
   '/check-required-labels': context => checkRequiredLabels(context),
-  '/check-dco': context => checkDcoCommand(context),
+  '/check-dco': context => checkDco(context),
   '/auto-cc': context => autoCc(context),
   '/retest': context => retest(context),
   '/test': context => test(context),
